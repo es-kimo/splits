@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /**
- * 이 기기에 남기는 것: 모임 링크의 토큰, 고른 이름, 총무 토큰.
+ * 이 기기에 남기는 것: 모임 링크의 토큰, 고른 이름, 관리자 토큰.
  * 카톡 안 브라우저와 크롬은 저장소가 따로라서, 각각 한 번씩 이름을 고르게 된다.
  */
 export interface Session {
@@ -57,7 +57,7 @@ function update(next: Session): void {
 export const session = {
   get: (): Session => current,
 
-  /** 다른 모임의 링크로 들어오면 이전 모임에서 고른 이름과 총무 토큰은 버린다. */
+  /** 다른 모임의 링크로 들어오면 이전 모임에서 고른 이름과 관리자 토큰은 버린다. */
   setClubToken(clubToken: string): void {
     if (current.clubToken === clubToken) return
     writeRaw(KEYS.clubToken, clubToken)

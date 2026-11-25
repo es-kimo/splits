@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { ApiError, errorMessage } from '../lib/api'
 import { session } from '../lib/session'
 
-/** 총무 동작을 실행한다. 토큰이 만료됐으면 PIN 입력으로 돌려보낸다. */
+/** 관리자 동작을 실행한다. 토큰이 만료됐으면 PIN 입력으로 돌려보낸다. */
 export function useAdminAction() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)

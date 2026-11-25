@@ -24,7 +24,7 @@ interface MonthCalendarProps {
 
 /**
  * 한 달 달력. 날짜 칸에는 시작 시각과 이름만 짧게 넣고, 자세한 내용은 날짜를 눌렀을 때 아래에 보여준다.
- * 현황판(보기)과 총무 배정(고치기)이 같이 쓴다.
+ * 현황판(보기)과 관리자 배정(고치기)이 같이 쓴다.
  */
 export function MonthCalendar({ month, onMonthChange, selectedDate, onSelect, pillsOf, today }: MonthCalendarProps) {
   const weeks = useMemo(() => monthGrid(month), [month])

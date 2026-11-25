@@ -1,4 +1,5 @@
 import { courtPrefLabel, dateLabel, kstTimeLabel } from './dates'
+import { formatPlan } from './planParser'
 import type { Board, Slot } from './types'
 
 const STATE_TEXT: Record<Slot['state'], string> = {
@@ -18,7 +19,7 @@ export interface ShareTextInput {
 
 /**
  * 카톡방에 붙여넣을 결과 글.
- * 총무가 예약이 끝난 뒤 손으로 만들던 표를 대신한다.
+ * 관리자가 예약이 끝난 뒤 손으로 만들던 표를 대신한다.
  */
 export function buildShareText({ board, memberName, link, nowMs }: ShareTextInput): string {
   const { summary } = board
@@ -66,3 +67,34 @@ export function buildShareText({ board, memberName, link, nowMs }: ShareTextInpu
     link,
   ].join('\n')
 }
+
+export interface PlanNoticeInput {
+  board: Board
+  memberName: (memberId: number | null) => string
+  /** 모임 링크. 계획 공지는 모임 카톡방에 올리는 글이라 들어오는 주소를 같이 적는다. */
+  link: string
+}
+
+/** 예약이 열리기 전에 카톡방에 올리는 계획 공지. 누가 어느 시간을 잡는지와 들어오는 주소를 적는다. */
+export function buildPlanNotice({ board, memberName, link }: PlanNoticeInput): string {
+  const lines = formatPlan(
+    board.slots.map((slot) => ({
+      slotNo: slot.slotNo,
+      playDate: slot.playDate,
+      startHour: slot.startHour,
+      endHour: slot.endHour,
+      courtPref: slot.courtPref,
+      assigneeName: slot.assigneeMemberId === null ? null : memberName(slot.assigneeMemberId),
+    })),
+  )
+  return [
+    `[${board.round.title}] 예약 계획`,
+    `예약 시작: ${kstTimeLabel(Date.parse(board.round.opensAt))}`,
+    '',
+    lines,
+    '',
+    '잡았으면 아래 주소에서 알려 주세요. 못 잡았을 때도 눌러 주세요.',
+    link,
+  ].join('\n')
+}
+

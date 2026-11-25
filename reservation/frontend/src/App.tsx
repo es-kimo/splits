@@ -25,7 +25,7 @@ export function App() {
             <Route
               path="/admin"
               element={
-                // 모임원이 한 명도 없을 때도 총무는 들어올 수 있어야 하므로 이름 고르기를 거치지 않는다.
+                // 모임원이 한 명도 없을 때도 관리자는 들어올 수 있어야 하므로 이름 고르기를 거치지 않는다.
                 <ClubGate>
                   <AdminPage />
                 </ClubGate>

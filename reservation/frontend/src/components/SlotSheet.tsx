@@ -5,6 +5,7 @@ import { COURTS, SLOT_HOURS, START_HOURS } from '../lib/config'
 import { courtPrefLabel, dateLabel, hoursLabel } from '../lib/dates'
 import { useBoardAction } from '../lib/queries'
 import type { Board, Member, Reservation } from '../lib/types'
+import { BookingLink } from './BookingLink'
 import { useClubContext, useMe } from './ClubGate'
 import { Sheet } from './Sheet'
 import { useToast } from './Toast'
@@ -159,9 +160,9 @@ export function SlotSheet({ board, slot, initialMode = 'menu', onClose }: SlotSh
       ) : (
         <>
           {link && (
-            <a className="btn is-ghost is-block" href={link} target="_blank" rel="noopener noreferrer">
+            <BookingLink className="btn is-ghost is-block" href={link}>
               예약 페이지 열기
-            </a>
+            </BookingLink>
           )}
           <button type="button" className="btn is-point is-block" disabled={pending} onClick={() => setMode('secure')}>
             예약했어요

@@ -19,7 +19,7 @@ class AdminApiTest : ApiTestSupport() {
     }
 
     @Test
-    fun `총무 토큰이 없으면 계획과 모임원을 바꿀 수 없다`() {
+    fun `관리자 토큰이 없으면 계획과 모임원을 바꿀 수 없다`() {
         val club = createClub("가람")
 
         val addMember = call(HttpMethod.POST, "/admin/members", club.token, body = mapOf("name" to "나래"))
@@ -34,7 +34,7 @@ class AdminApiTest : ApiTestSupport() {
     }
 
     @Test
-    fun `다른 모임의 총무 토큰은 통하지 않는다`() {
+    fun `다른 모임의 관리자 토큰은 통하지 않는다`() {
         val mine = createClub("가람")
         val other = createClub("나래")
 

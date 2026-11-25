@@ -1,16 +1,20 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { BookingLink } from '../components/BookingLink'
 import { useClubContext, useMe } from '../components/ClubGate'
+import { EventsFold, PeopleFold } from '../components/Folds'
 import { CalendarLegend, MonthCalendar, type CalendarPill } from '../components/MonthCalendar'
+import { QuickReport } from '../components/QuickReport'
 import { Sheet } from '../components/Sheet'
+import { StatusLine } from '../components/StatusLine'
 import { ExtraReservationDetailSheet, ExtraReservationSheet, SlotSheet, type SlotSheetMode } from '../components/SlotSheet'
 import { useToast } from '../components/Toast'
 import { errorMessage, serverNow } from '../lib/api'
-import { bookingLinkFor, buildBoardView, type BoardView, type SlotView } from '../lib/boardView'
+import { buildBoardView, type BoardView, type SlotView } from '../lib/boardView'
 import { copyText } from '../lib/clipboard'
-import { countdownLabel, courtPrefLabel, dateLabel, hoursLabel, kstTimeLabel, kstToday } from '../lib/dates'
+import { courtPrefLabel, dateLabel, hoursLabel, kstToday } from '../lib/dates'
 import { defaultMonth, focusDate, isInMonth, monthOf, shortName } from '../lib/planDraft'
-import { useBoard, useEvents, useServerNow } from '../lib/queries'
+import { useBoard } from '../lib/queries'
 import { session } from '../lib/session'
 import { buildShareText } from '../lib/shareText'
 import type { Board, Reservation, SlotState } from '../lib/types'
@@ -31,10 +35,10 @@ type OpenSheet =
   | null
 
 /**
- * 현황판. 화면은 두 가지 일만 한다.
- *  - 내 할 일: 내가 잡을 시간을 하나씩 보여주고, 아래 버튼으로 결과를 받는다.
+ * 모임원이 보는 현황판. 화면은 두 가지 일만 한다.
+ *  - 내 할 일: 내가 잡을 시간을 한꺼번에 보여주고, 잡고 돌아와서 그 자리에서 답한다.
  *  - 전체 현황: 달력으로 모임 전체를 본다.
- * 그 밖의 것(회차 바꾸기, 건수, 기록, 총무 화면)은 "더보기"에 둔다.
+ * 그 밖의 것(회차 바꾸기, 건수, 기록, 관리자 화면)은 "더보기"에 둔다.
  */
 export function BoardPage() {
   const { club } = useClubContext()
@@ -62,7 +66,7 @@ export function BoardPage() {
         <main className="page">
           <div className="center-screen">
             <h1 className="big-title">아직 예약 회차가 없어요</h1>
-            <p className="lead">총무가 회차와 계획을 넣으면 여기에 보여요.</p>
+            <p className="lead">관리자가 회차와 계획을 넣으면 여기에 보여요.</p>
           </div>
         </main>
       ) : query.data ? (
@@ -117,9 +121,7 @@ function BoardContent({ board, stale, moreOpen, onCloseMore, activeRoundId, onRo
   const [sheet, setSheet] = useState<OpenSheet>(null)
   // 맡은 일이나 도울 일이 있는 사람은 그것부터, 없는 사람은 전체 현황부터 본다.
   const [tab, setTab] = useState<Tab>(() => (view.mine.length + view.needHelp.length + view.mineDone.length > 0 ? 'mine' : 'all'))
-  const [currentId, setCurrentId] = useState<number | null>(null)
 
-  const current = view.mine.find((slot) => slot.id === currentId) ?? view.mine[0] ?? null
   const allSlots = view.byDate.flatMap((group) => group.slots)
   const openSlot = sheet?.kind === 'slot' ? allSlots.find((slot) => slot.id === sheet.slotId) : undefined
   const openReservation =
@@ -131,8 +133,6 @@ function BoardContent({ board, stale, moreOpen, onCloseMore, activeRoundId, onRo
     if (await copyText(text)) toast('복사했어요. 카톡방에 붙여넣어 주세요.')
     else toast('복사하지 못했어요. 다시 눌러 주세요.', 'error')
   }
-
-  const answering = tab === 'mine' && current !== null
 
   return (
     <>
@@ -159,7 +159,7 @@ function BoardContent({ board, stale, moreOpen, onCloseMore, activeRoundId, onRo
         {stale && <div className="note-box is-danger">연결이 불안정해요. 마지막으로 받은 현황을 보여주고 있어요.</div>}
 
         {tab === 'mine' ? (
-          <MineTab board={board} view={view} current={current} onPick={setCurrentId} onOpen={openSlotSheet} onShowAll={() => setTab('all')} />
+          <MineTab board={board} view={view} onOpen={openSlotSheet} onShowAll={() => setTab('all')} />
         ) : (
           <AllTab
             board={board}
@@ -171,24 +171,16 @@ function BoardContent({ board, stale, moreOpen, onCloseMore, activeRoundId, onRo
         )}
       </main>
 
-      <div className="dock">
-        {answering ? (
-          <div className="dock-inner is-pair">
-            <button type="button" className="btn is-ghost" onClick={() => openSlotSheet(current.id, 'fail')}>
-              못 잡았어요
-            </button>
-            <button type="button" className="btn is-point" onClick={() => openSlotSheet(current.id, 'secure')}>
-              예약했어요
-            </button>
-          </div>
-        ) : (
+      {/* 모임원이 이 화면 밖에서 할 일은 예약 사이트에 가는 것 하나다. 항상 따로 열어서 이 화면이 남아 있게 한다. */}
+      {board.round.bookingUrl && (
+        <div className="dock">
           <div className="dock-inner">
-            <button type="button" className="btn is-block" onClick={() => void share()}>
-              카톡에 올릴 결과 복사
-            </button>
+            <BookingLink className="btn is-block" href={board.round.bookingUrl}>
+              예약 사이트 열기
+            </BookingLink>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {sheet?.kind === 'slot' && openSlot && (
         <SlotSheet key={`${openSlot.id}-${sheet.mode}`} board={board} slot={openSlot} initialMode={sheet.mode} onClose={() => setSheet(null)} />
@@ -218,108 +210,47 @@ function BoardContent({ board, stale, moreOpen, onCloseMore, activeRoundId, onRo
   )
 }
 
-/** 맨 위 한 줄. 열리기 전에는 남은 시간, 열린 뒤에는 얼마나 확보했는지. */
-function StatusLine({ board }: { board: Board }) {
-  const now = useServerNow()
-  const opensAt = Date.parse(board.round.opensAt)
-  const remaining = opensAt - now
-  const { summary } = board
-
-  if (remaining > 0) {
-    return (
-      <div className="status" aria-label="예약 시작까지 남은 시간">
-        <p className="status-main">
-          <span>예약 열리기까지</span>
-          <b className="is-point">{countdownLabel(remaining)}</b>
-        </p>
-        <p className="status-sub">{kstTimeLabel(opensAt)}에 열려요</p>
-      </div>
-    )
-  }
-
-  if (summary.total === 0) {
-    return (
-      <div className="status">
-        <p className="status-main">
-          <span>아직 계획이 없어요</span>
-        </p>
-      </div>
-    )
-  }
-
-  const share = (count: number) => `${(count / summary.total) * 100}%`
-  return (
-    <div className="status" aria-label="확보 현황">
-      <p className="status-main">
-        <span>
-          <b>{summary.secured}</b>/{summary.total} 확보
-        </span>
-        <span className="status-sub">
-          {summary.needHelp > 0 && <em className="is-danger">도움 필요 {summary.needHelp}</em>}
-          {summary.planned > 0 && <em>대기 {summary.planned}</em>}
-          {summary.closed > 0 && <em>놓침 {summary.closed}</em>}
-        </span>
-      </p>
-      <div className="bar" aria-hidden="true">
-        <i className="is-secured" style={{ width: share(summary.secured) }} />
-        <i className="is-help" style={{ width: share(summary.needHelp) }} />
-        <i className="is-closed" style={{ width: share(summary.closed) }} />
-      </div>
-    </div>
-  )
-}
-
 interface MineTabProps {
   board: Board
   view: BoardView
-  current: SlotView | null
-  onPick: (slotId: number) => void
   onOpen: (slotId: number, mode: SlotSheetMode) => void
   onShowAll: () => void
 }
 
-function MineTab({ board, view, current, onPick, onOpen, onShowAll }: MineTabProps) {
+function bySchedule(a: SlotView, b: SlotView): number {
+  return a.playDate.localeCompare(b.playDate) || a.startHour - b.startHour || a.slotNo - b.slotNo
+}
+
+function MineTab({ board, view, onOpen, onShowAll }: MineTabProps) {
   const me = useMe()
-  const rest = view.mine.filter((slot) => slot.id !== current?.id)
+  // 잡을 것과 끝낸 것을 한 목록에 날짜순으로 둔다. 예약 사이트에 가기 전에 전부를 한눈에 봐야 한다.
+  const mine = useMemo(() => [...view.mine, ...view.mineDone].sort(bySchedule), [view.mine, view.mineDone])
 
   return (
     <>
-      {current ? (
-        <NowBlock board={board} slot={current} position={view.mine.indexOf(current) + 1} total={view.mine.length} name={me.name} />
+      {mine.length > 0 ? (
+        <section className="mine" aria-label="내가 잡을 시간">
+          <div className="mine-head">
+            <p>{me.name}님이 잡을 시간</p>
+            <b>{view.mine.length > 0 ? `${mine.length}건 중 ${view.mine.length}건 남았어요` : `${mine.length}건을 모두 끝냈어요`}</b>
+          </div>
+          <div className="quick-list">
+            {mine.map((slot) => (
+              <QuickReport key={slot.id} board={board} slot={slot} bookerId={me.id} variant="mine" onDetail={(mode) => onOpen(slot.id, mode)} />
+            ))}
+          </div>
+          {view.mine.length > 0 && <p className="mine-hint">예약 사이트에서 잡고 돌아와, 잡은 것마다 눌러 주세요.</p>}
+        </section>
       ) : (
         <div className="empty">
-          <h1 className="big-title">{view.mineDone.length > 0 ? '맡은 시간을 모두 끝냈어요' : '이번에 맡은 시간이 없어요'}</h1>
-          <p className="lead">
-            {view.needHelp.length > 0 ? '아래에 도움이 필요한 시간이 있어요.' : '다른 분들 상황은 전체 현황에서 볼 수 있어요.'}
-          </p>
+          <h1 className="big-title">이번에 맡은 시간이 없어요</h1>
+          <p className="lead">{view.needHelp.length > 0 ? '아래에 도움이 필요한 시간이 있어요.' : '다른 분들 상황은 전체 현황에서 볼 수 있어요.'}</p>
           {view.needHelp.length === 0 && (
             <button type="button" className="btn is-ghost" onClick={onShowAll}>
               전체 현황 보기
             </button>
           )}
         </div>
-      )}
-
-      {rest.length > 0 && (
-        <section className="block" aria-label="남은 일">
-          <div className="block-head">
-            <h2>그다음</h2>
-            <span className="count">{rest.length}건</span>
-          </div>
-          <div className="rows">
-            {rest.map((slot) => (
-              <button key={slot.id} type="button" className="row-btn" onClick={() => onPick(slot.id)}>
-                <span className="row-main">
-                  <b>
-                    {dateLabel(slot.playDate)} {hoursLabel(slot.startHour, slot.endHour)}
-                  </b>
-                  <span>{courtPrefLabel(slot.courtPref)}</span>
-                </span>
-                <span className="row-side">먼저 하기</span>
-              </button>
-            ))}
-          </div>
-        </section>
       )}
 
       {view.needHelp.length > 0 && (
@@ -348,52 +279,7 @@ function MineTab({ board, view, current, onPick, onOpen, onShowAll }: MineTabPro
           </div>
         </section>
       )}
-
-      {view.mineDone.length > 0 && (
-        <section className="block" aria-label="끝낸 일">
-          <div className="block-head">
-            <h2>끝낸 일</h2>
-            <span className="count">{view.mineDone.length}건</span>
-          </div>
-          <div className="rows">
-            {view.mineDone.map((slot) => (
-              <SlotRow key={slot.id} slot={slot} onOpen={() => onOpen(slot.id, 'menu')} />
-            ))}
-          </div>
-        </section>
-      )}
     </>
-  )
-}
-
-/** 지금 할 일 하나. 답은 화면 아래 고정 버튼으로 받는다. */
-function NowBlock({ board, slot, position, total, name }: { board: Board; slot: SlotView; position: number; total: number; name: string }) {
-  const link = bookingLinkFor(board, slot.courtPref)
-  const direct = slot.courtPref !== null && Boolean(board.round.courtLinks[String(slot.courtPref)])
-
-  return (
-    <section className="now" aria-label="지금 할 일">
-      <p className="now-over">
-        {name}님이 잡을 시간{total > 1 && ` · ${total}건 중 ${position}번째`}
-      </p>
-      <p className="now-when">
-        {dateLabel(slot.playDate)}
-        <br />
-        {hoursLabel(slot.startHour, slot.endHour)}
-      </p>
-      <p className="now-where">
-        <b>{courtPrefLabel(slot.courtPref)}</b>
-        {/* "3번"만 쓰면 계획 번호인지 코트 번호인지 헷갈린다. */}
-        <span> · 계획 {slot.slotNo}번</span>
-      </p>
-      {slot.state === 'NEED_HELP' && <p className="now-note">도움을 요청해 둔 시간이에요. 직접 잡았으면 "예약했어요"를 눌러 주세요.</p>}
-      {link && (
-        <a className="btn is-light is-block" href={link} target="_blank" rel="noopener noreferrer">
-          {direct ? `${slot.courtPref}번 코트 예약 페이지 열기` : '예약 사이트 열기'}
-        </a>
-      )}
-      <p className="now-hint">잡았는지 아래 버튼으로 알려 주세요.</p>
-    </section>
   )
 }
 
@@ -443,7 +329,7 @@ function AllTab({ board, view, onOpenSlot, onOpenExtra, onAddExtra }: AllTabProp
 
   return (
     <>
-      {dates.length === 0 && <div className="note-box">아직 계획이 없어요. 총무가 계획을 넣으면 달력에 보여요.</div>}
+      {dates.length === 0 && <div className="note-box">아직 계획이 없어요. 관리자가 계획을 넣으면 달력에 보여요.</div>}
 
       <MonthCalendar
         month={month}
@@ -474,7 +360,7 @@ function AllTab({ board, view, onOpenSlot, onOpenExtra, onAddExtra }: AllTabProp
           ) : (
             <div className="rows">
               {daySlots.map((slot) => (
-                <SlotRow key={slot.id} slot={slot} hideDate onOpen={() => onOpenSlot(slot.id)} />
+                <SlotRow key={slot.id} slot={slot} onOpen={() => onOpenSlot(slot.id)} />
               ))}
               {dayExtras.map((reservation) => (
                 <ExtraRow key={reservation.id} reservation={reservation} onOpen={() => onOpenExtra(reservation.id)} />
@@ -499,15 +385,14 @@ function slotTone(slot: SlotView): CalendarPill['tone'] {
   return slot.assigneeMemberId === null ? 'is-open' : ''
 }
 
-function SlotRow({ slot, hideDate = false, onOpen }: { slot: SlotView; hideDate?: boolean; onOpen: () => void }) {
+function SlotRow({ slot, onOpen }: { slot: SlotView; onOpen: () => void }) {
   const { memberName } = useClubContext()
   const badge = STATE_BADGE[slot.state]
-  const when = `${hideDate ? '' : `${dateLabel(slot.playDate)} `}${hoursLabel(slot.startHour, slot.endHour)}`
 
   return (
     <button type="button" className="row-btn" onClick={onOpen}>
       <span className="row-main">
-        <b>{when}</b>
+        <b>{hoursLabel(slot.startHour, slot.endHour)}</b>
         <span>
           {slot.reservation ? (
             <>
@@ -580,40 +465,17 @@ function MoreSheet({ board, view, activeRoundId, onRound, onShare, onExtra, onCl
       )}
 
       <div className="menu">
-        {onShare && (
-          <button type="button" className="menu-item" onClick={onShare}>
-            카톡에 올릴 결과 복사
-          </button>
-        )}
         {onExtra && (
           <button type="button" className="menu-item" onClick={onExtra}>
             계획에 없던 예약 넣기
           </button>
         )}
-        {view && (
-          <details className="menu-fold">
-            <summary>사람별 예약 건수</summary>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>이름</th>
-                  <th className="num">주말</th>
-                  <th className="num">주중</th>
-                </tr>
-              </thead>
-              <tbody>
-                {view.people.map((person) => (
-                  <tr key={person.memberId}>
-                    <td>{person.name}</td>
-                    <td className="num">{person.weekend}건</td>
-                    <td className="num">{person.weekday}건</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="hint">예약 사이트에서 예약한 사람 기준이에요.</p>
-          </details>
+        {onShare && (
+          <button type="button" className="menu-item" onClick={onShare}>
+            카톡에 올릴 결과 복사
+          </button>
         )}
+        {view && <PeopleFold people={view.people} />}
         {board && <EventsFold roundId={board.round.id} version={board.round.version} />}
         <button
           type="button"
@@ -625,40 +487,9 @@ function MoreSheet({ board, view, activeRoundId, onRound, onShare, onExtra, onCl
           이름 다시 고르기
         </button>
         <Link to="/admin" className="menu-item">
-          총무 관리 화면
+          관리자 화면
         </Link>
       </div>
     </Sheet>
-  )
-}
-
-function EventsFold({ roundId, version }: { roundId: number; version: number }) {
-  const [open, setOpen] = useState(false)
-  const query = useEvents(roundId, open)
-
-  return (
-    <details
-      className="menu-fold"
-      onToggle={(event) => {
-        const next = event.currentTarget.open
-        setOpen(next)
-        if (next) void query.refetch()
-      }}
-    >
-      <summary>변경 기록</summary>
-      {/* 현황판 버전이 바뀌면 key가 바뀌어 목록을 다시 그린다. */}
-      <div key={version} className="event-list">
-        {query.data?.length === 0 && <p className="hint">아직 기록이 없어요.</p>}
-        {query.data?.map((event) => (
-          <div key={event.id}>
-            <time>{kstTimeLabel(Date.parse(event.createdAt))}</time> · <b>{event.actorName}</b>
-            <br />
-            {event.detail}
-          </div>
-        ))}
-        {query.isLoading && <p className="hint">불러오는 중이에요.</p>}
-        {query.isError && <p className="hint">기록을 불러오지 못했어요.</p>}
-      </div>
-    </details>
   )
 }

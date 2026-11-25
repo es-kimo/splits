@@ -68,7 +68,7 @@ abstract class ApiTestSupport {
         val token = created.body["accessToken"].asText()
 
         val login = call(HttpMethod.POST, "/admin/login", clubToken = token, body = mapOf("pin" to pin))
-        check(login.status == 200) { "총무 로그인 실패: ${login.body}" }
+        check(login.status == 200) { "관리자 로그인 실패: ${login.body}" }
         val adminToken = login.body["token"].asText()
 
         val members = memberNames.associateWith { name ->

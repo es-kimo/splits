@@ -1,7 +1,7 @@
 import { isWeekend, parseDate, toIsoDate } from './dates'
 import type { PlanItem } from './types'
 
-// 총무가 달력에서 고치는 계획 초안을 다루는 순수 함수 모음.
+// 관리자가 달력에서 고치는 계획 초안을 다루는 순수 함수 모음.
 // 초안은 저장 전까지 화면에만 있고, 계획 한 건은 번호(slotNo)로 구분한다.
 
 export interface YearMonth {

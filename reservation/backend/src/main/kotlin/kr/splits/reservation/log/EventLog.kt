@@ -75,7 +75,7 @@ class EventLogger(
     }
 
     companion object {
-        const val ADMIN_NAME = "총무"
+        const val ADMIN_NAME = "관리자"
         private const val MAX_DETAIL = 500
     }
 }

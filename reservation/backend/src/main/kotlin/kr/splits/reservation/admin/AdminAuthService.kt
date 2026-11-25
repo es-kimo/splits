@@ -18,7 +18,7 @@ import javax.crypto.spec.SecretKeySpec
 data class AdminToken(val token: String, val expiresAt: Instant)
 
 /**
- * 총무 PIN 확인과 총무 토큰 발급.
+ * 관리자 PIN 확인과 관리자 토큰 발급.
  *
  * 토큰은 서버에 저장하지 않는다. `만료시각.서명` 형태이고, 서명에 PIN 해시를 섞어서
  * PIN을 바꾸면 이전 토큰이 모두 무효가 된다.

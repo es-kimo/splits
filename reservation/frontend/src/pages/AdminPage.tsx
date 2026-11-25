@@ -2,16 +2,22 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorBox, useAdminAction } from '../components/adminAction'
-import { useClubContext } from '../components/ClubGate'
+import { MemberGate, useClubContext, useMe } from '../components/ClubGate'
+import { EventsFold, PeopleFold } from '../components/Folds'
 import { PlanCalendar } from '../components/PlanCalendar'
+import { QuickReport } from '../components/QuickReport'
+import { ExtraReservationDetailSheet, ExtraReservationSheet, SlotSheet, type SlotSheetMode } from '../components/SlotSheet'
+import { StatusLine } from '../components/StatusLine'
 import { useToast } from '../components/Toast'
-import { api } from '../lib/api'
+import { api, serverNow } from '../lib/api'
+import { buildBoardView, isUnresolved, type SlotView } from '../lib/boardView'
 import { copyText } from '../lib/clipboard'
 import { COURTS } from '../lib/config'
-import { courtPrefLabel, dateLabel, hoursLabel } from '../lib/dates'
+import { courtPrefLabel, dateLabel, hoursLabel, kstTimeLabel } from '../lib/dates'
 import { NO_ASSIGNEE_NAME, formatPlan, parsePlan, type PlanParseResult } from '../lib/planParser'
-import { keys, useBoard } from '../lib/queries'
+import { keys, useBoard, useServerNow } from '../lib/queries'
 import { session, useSession } from '../lib/session'
+import { buildPlanNotice, buildShareText } from '../lib/shareText'
 import type { Board, PlanItem } from '../lib/types'
 
 export function AdminPage() {
@@ -24,7 +30,7 @@ export function AdminPage() {
         <div className="appbar-inner">
           <div className="appbar-title">
             <span>{club.name}</span>
-            <b>총무 관리</b>
+            <b>관리자</b>
           </div>
           <Link to="/" className="appbar-btn">
             현황판으로
@@ -54,7 +60,7 @@ function PinForm() {
 
   return (
     <form className="center-screen" onSubmit={(event) => void submit(event)}>
-      <h1 className="big-title">총무 PIN을 넣어 주세요</h1>
+      <h1 className="big-title">관리자 PIN을 넣어 주세요</h1>
       <p className="lead">계획과 모임원을 고칠 때만 필요해요.</p>
       <ErrorBox message={error} />
       <input
@@ -62,7 +68,7 @@ function PinForm() {
         type="password"
         inputMode="numeric"
         autoComplete="off"
-        aria-label="총무 PIN"
+        aria-label="관리자 PIN"
         value={pin}
         onChange={(event) => setPin(event.target.value)}
       />
@@ -73,22 +79,29 @@ function PinForm() {
   )
 }
 
-type AdminTab = 'plan' | 'round' | 'club'
+type AdminTab = 'home' | 'plan' | 'entry' | 'settings'
+
+const ADMIN_TABS: { id: AdminTab; label: string }[] = [
+  { id: 'home', label: '진행' },
+  { id: 'plan', label: '배정' },
+  { id: 'entry', label: '결과 입력' },
+  { id: 'settings', label: '설정' },
+]
 
 /**
- * 총무가 하는 일을 세 갈래로 나눈다.
- *  - 배정: 누가 어디를 잡을지 (가장 자주 쓴다)
- *  - 회차: 예약이 열리는 시각과 예약 사이트 주소
- *  - 모임: 모임원과 모임 링크
+ * 관리자가 한 회차 동안 하는 일을 순서대로 돕는다.
+ *  - 진행: 지금 어디까지 왔고 다음에 무엇을 하면 되는지
+ *  - 배정: 누가 어디를 잡을지
+ *  - 결과 입력: 카톡으로 받은 결과를 대신 넣기
+ *  - 설정: 회차 정보, 모임원, 모임 링크
  */
 function AdminContent() {
   const { club } = useClubContext()
   const [roundId, setRoundId] = useState<number | 'new' | null>(club.currentRoundId ?? 'new')
   const selected = typeof roundId === 'number' && club.rounds.some((round) => round.id === roundId) ? roundId : null
-  const board = useBoard(selected).data
-  const activeMembers = club.members.filter((member) => member.active).length
-  // 처음 쓰는 총무는 모임원 → 회차 → 배정 순서로 채워야 한다. 비어 있는 단계부터 보여준다.
-  const [tab, setTab] = useState<AdminTab>(() => (activeMembers === 0 ? 'club' : club.currentRoundId === null ? 'round' : 'plan'))
+  const query = useBoard(selected)
+  const board = query.data && query.data.round.id === selected ? query.data : null
+  const [tab, setTab] = useState<AdminTab>('home')
   const [dirty, setDirty] = useState(false)
 
   const leaveOk = () => !dirty || window.confirm('저장하지 않은 배정이 있어요. 버리고 넘어갈까요?')
@@ -101,14 +114,9 @@ function AdminContent() {
     if (!leaveOk()) return
     setDirty(false)
     setRoundId(next)
-    if (next === 'new') setTab('round')
+    if (next === 'new') setTab('settings')
   }
-
-  const tabs: { id: AdminTab; label: string }[] = [
-    { id: 'plan', label: '배정' },
-    { id: 'round', label: '회차' },
-    { id: 'club', label: '모임' },
-  ]
+  const loading = selected !== null && board === null
 
   return (
     <>
@@ -132,7 +140,7 @@ function AdminContent() {
       <div className="subbar is-wide">
         <div className="subbar-inner">
           <div className="tabs" role="tablist">
-            {tabs.map((item) => (
+            {ADMIN_TABS.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -149,47 +157,352 @@ function AdminContent() {
       </div>
 
       <main className="page is-wide">
-        {tab === 'plan' &&
-          (selected === null ? (
-            <div className="empty">
-              <h1 className="big-title">회차를 먼저 만들어 주세요</h1>
-              <p className="lead">예약이 열리는 날짜와 시각을 넣으면 배정을 시작할 수 있어요.</p>
-              <button type="button" className="btn" onClick={() => switchTab('round')}>
-                회차 만들기
-              </button>
-            </div>
-          ) : board && board.round.id === selected ? (
-            <PlanEditor key={`plan-${selected}`} board={board} onDirtyChange={setDirty} />
-          ) : (
-            <p className="hint">회차를 불러오는 중이에요.</p>
-          ))}
-
-        {tab === 'round' &&
-          (selected === null ? (
-            <RoundSection
-              key="new"
-              board={null}
-              onSaved={(id) => {
-                setRoundId(id)
-                setTab('plan')
-              }}
-            />
-          ) : board && board.round.id === selected ? (
-            <RoundSection key={`round-${selected}`} board={board} onSaved={setRoundId} />
-          ) : (
-            <p className="hint">회차를 불러오는 중이에요.</p>
-          ))}
-
-        {tab === 'club' && (
+        {loading ? (
+          <p className="hint">회차를 불러오는 중이에요.</p>
+        ) : (
           <>
-            <MembersSection />
-            <LinkSection />
-            <button type="button" className="text-btn" onClick={() => session.setAdminToken(null)}>
-              총무 화면 잠그기
-            </button>
+            {tab === 'home' && <AdminHome key={`home-${selected}`} board={board} onGo={switchTab} />}
+
+            {tab === 'plan' &&
+              (board ? (
+                <PlanEditor key={`plan-${board.round.id}`} board={board} onDirtyChange={setDirty} />
+              ) : (
+                <NeedRound onGo={() => switchTab('settings')} />
+              ))}
+
+            {tab === 'entry' &&
+              (board ? (
+                <MemberGate inline>
+                  <AdminEntry key={`entry-${board.round.id}`} board={board} />
+                </MemberGate>
+              ) : (
+                <NeedRound onGo={() => switchTab('settings')} />
+              ))}
+
+            {tab === 'settings' && (
+              <>
+                <RoundSection
+                  key={board ? `round-${board.round.id}` : 'new'}
+                  board={board}
+                  onSaved={(id) => {
+                    setRoundId(id)
+                    if (!board) setTab('home')
+                  }}
+                />
+                <MembersSection />
+                <LinkSection />
+                <button type="button" className="text-btn" onClick={() => session.setAdminToken(null)}>
+                  관리자 화면 잠그기
+                </button>
+              </>
+            )}
           </>
         )}
       </main>
+    </>
+  )
+}
+
+function NeedRound({ onGo }: { onGo: () => void }) {
+  return (
+    <div className="empty">
+      <h1 className="big-title">회차를 먼저 만들어 주세요</h1>
+      <p className="lead">예약이 열리는 날짜와 시각을 넣으면 시작할 수 있어요.</p>
+      <button type="button" className="btn" onClick={onGo}>
+        회차 만들기
+      </button>
+    </div>
+  )
+}
+
+interface Step {
+  key: string
+  title: string
+  detail: string
+  done: boolean
+  /** 아래 고정 버튼에 쓰는 말. */
+  label: string
+  run: () => void
+}
+
+/**
+ * 진행. 한 회차는 준비(모임원, 회차, 배정, 공지) → 당일(결과 받기) → 마무리(결과 올리기) 순서로 간다.
+ * 끝난 단계는 체크로, 지금 할 단계는 아래 고정 버튼으로 보여준다.
+ */
+function AdminHome({ board, onGo }: { board: Board | null; onGo: (tab: AdminTab) => void }) {
+  const { club, memberName } = useClubContext()
+  const { clubToken } = useSession()
+  const toast = useToast()
+  const now = useServerNow(15_000)
+  const view = useMemo(() => (board ? buildBoardView(board, club.members, null) : null), [board, club.members])
+
+  const memberCount = club.members.filter((member) => member.active).length
+  const slots = board?.slots ?? []
+  const unassigned = slots.filter((slot) => slot.assigneeMemberId === null).length
+  const unresolved = slots.filter(isUnresolved)
+  const opened = board !== null && now >= Date.parse(board.round.opensAt)
+
+  const copy = async (text: string, done: string) => {
+    const ok = await copyText(text)
+    toast(ok ? done : '복사하지 못했어요. 다시 눌러 주세요.', ok ? 'info' : 'error')
+  }
+  const copyNotice = () => {
+    if (!board) return
+    void copy(buildPlanNotice({ board, memberName, link: `${window.location.origin}/g/${clubToken ?? ''}` }), '계획 공지를 복사했어요. 카톡방에 붙여넣어 주세요.')
+  }
+  const copyResult = () => {
+    if (!board) return
+    void copy(buildShareText({ board, memberName, link: window.location.origin, nowMs: serverNow() }), '결과를 복사했어요. 카톡방에 붙여넣어 주세요.')
+  }
+
+  const steps: Step[] = [
+    {
+      key: 'members',
+      title: '모임원 넣기',
+      detail: memberCount > 0 ? `${memberCount}명` : '아직 없어요',
+      done: memberCount > 0,
+      label: '모임원 넣으러 가기',
+      run: () => onGo('settings'),
+    },
+    {
+      key: 'round',
+      title: '회차 만들기',
+      detail: board
+        ? `${kstTimeLabel(Date.parse(board.round.opensAt))}에 열려요${board.round.bookingUrl ? '' : ' · 예약 사이트 주소가 없어요'}`
+        : '예약이 열리는 날짜와 시각을 넣어요',
+      done: board !== null,
+      label: '회차 만들러 가기',
+      run: () => onGo('settings'),
+    },
+    {
+      key: 'plan',
+      title: '누가 어디를 잡을지 정하기',
+      detail: slots.length === 0 ? '아직 계획이 없어요' : `${slots.length}건${unassigned > 0 ? ` · 담당 없음 ${unassigned}건` : ''}`,
+      done: slots.length > 0 && unassigned === 0,
+      label: slots.length === 0 ? '배정 시작하기' : `담당 없는 ${unassigned}건 배정하기`,
+      run: () => onGo(board ? 'plan' : 'settings'),
+    },
+    {
+      key: 'notice',
+      title: '계획을 카톡방에 올리기',
+      detail: '계획과 들어오는 주소를 한 번에 복사해요',
+      // 올렸는지는 알 수 없다. 예약이 열렸으면 지난 단계로 본다.
+      done: opened,
+      label: '계획 공지 복사',
+      run: copyNotice,
+    },
+    {
+      key: 'entry',
+      title: '결과 받기',
+      detail: !opened ? '예약이 열리면 누가 답했는지 여기서 봐요' : unresolved.length > 0 ? `${unresolved.length}건이 아직 답이 없어요` : '모두 답했어요',
+      done: opened && slots.length > 0 && unresolved.length === 0,
+      label: `답 없는 ${unresolved.length}건 넣으러 가기`,
+      run: () => onGo(board ? 'entry' : 'settings'),
+    },
+    {
+      key: 'result',
+      title: '결과를 카톡방에 올리기',
+      detail: '확보한 시간과 놓친 시간을 정리해 복사해요',
+      done: false,
+      label: '카톡에 올릴 결과 복사',
+      run: copyResult,
+    },
+  ]
+  const currentIndex = steps.findIndex((step) => !step.done)
+  const current = steps[currentIndex]
+
+  // 답이 없는 계획을 담당자별로 묶는다. 누구에게 물어봐야 하는지 바로 보이게 한다.
+  const waiting = useMemo(() => {
+    const counts = new Map<number | null, number>()
+    for (const slot of unresolved) counts.set(slot.assigneeMemberId, (counts.get(slot.assigneeMemberId) ?? 0) + 1)
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])
+    // unresolved는 board.slots에서 매번 새로 만든다. 현황판이 바뀔 때만 다시 센다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board?.slots])
+
+  return (
+    <>
+      {board && <StatusLine board={board} />}
+
+      <section className="block" aria-label="진행 단계">
+        <div className="block-head">
+          <h2>이번 회차 진행</h2>
+          <span className="count">
+            {currentIndex + 1}/{steps.length}단계
+          </span>
+        </div>
+        <ol className="steps">
+          {steps.map((step, index) => {
+            const state = step.done ? 'is-done' : index === currentIndex ? 'is-now' : 'is-todo'
+            return (
+              <li key={step.key}>
+                <button type="button" className={`step ${state}`} onClick={step.run}>
+                  <span className="step-mark" aria-hidden="true">
+                    {step.done ? '✓' : index + 1}
+                  </span>
+                  <span className="step-main">
+                    <b>{step.title}</b>
+                    <span>{step.detail}</span>
+                  </span>
+                  {index === currentIndex && <span className="badge is-solid">지금</span>}
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+      </section>
+
+      {board && opened && waiting.length > 0 && (
+        <section className="block" aria-label="답이 없는 사람">
+          <div className="block-head">
+            <h2>아직 답이 없는 사람</h2>
+            <span className="count">{unresolved.length}건</span>
+          </div>
+          <div className="rows">
+            {waiting.map(([memberId, count]) => (
+              <button key={memberId ?? 'none'} type="button" className="row-btn" onClick={() => onGo('entry')}>
+                <span className="row-main">
+                  <b>{memberId === null ? '담당 없음' : memberName(memberId)}</b>
+                </span>
+                <span className="row-side">{count}건 남음</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {board && view && (
+        <div className="menu">
+          <PeopleFold people={view.people} />
+          <EventsFold roundId={board.round.id} version={board.round.version} />
+        </div>
+      )}
+
+      <div className="dock">
+        <div className="dock-inner">
+          <button type="button" className="btn is-point is-block" onClick={current.run}>
+            {current.label}
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+type EntrySheet = { kind: 'slot'; slotId: number; mode: SlotSheetMode } | { kind: 'extra' } | { kind: 'extraDetail'; reservationId: number } | null
+
+/**
+ * 결과 입력. 모임원이 카톡으로 "3번 잡았어요"처럼 알려 온 것을 관리자가 대신 넣는다.
+ * 담당자별로 묶어서, 코트가 정해진 계획은 한 번 눌러 끝낸다.
+ */
+function AdminEntry({ board }: { board: Board }) {
+  const { club, memberName } = useClubContext()
+  const me = useMe()
+  const view = useMemo(() => buildBoardView(board, club.members, null), [board, club.members])
+  const [onlyOpen, setOnlyOpen] = useState(true)
+  const [sheet, setSheet] = useState<EntrySheet>(null)
+
+  const slots = view.byDate.flatMap((group) => group.slots)
+  const openCount = slots.filter(isUnresolved).length
+  const shown = onlyOpen ? slots.filter(isUnresolved) : slots
+
+  const groups = useMemo(() => {
+    const map = new Map<number | null, SlotView[]>()
+    for (const slot of shown) map.set(slot.assigneeMemberId, [...(map.get(slot.assigneeMemberId) ?? []), slot])
+    const order = new Map(club.members.map((member, index) => [member.id, index]))
+    // 담당 없는 계획은 맨 아래에 둔다.
+    return [...map.entries()].sort((a, b) => (a[0] === null ? 1 : b[0] === null ? -1 : (order.get(a[0]) ?? 0) - (order.get(b[0]) ?? 0)))
+    // shown은 매번 새 배열이다. 현황판이나 보기 방식이 바뀔 때만 다시 묶는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board.slots, onlyOpen, club.members])
+
+  const openSlot = sheet?.kind === 'slot' ? slots.find((slot) => slot.id === sheet.slotId) : undefined
+  const openReservation = sheet?.kind === 'extraDetail' ? board.reservations.find((reservation) => reservation.id === sheet.reservationId) : undefined
+
+  return (
+    <>
+      <section className="block" aria-label="결과 입력">
+        <p className="hint">카톡으로 받은 결과를 대신 넣어요. {me.name}님이 넣은 것으로 기록에 남아요.</p>
+        <div className="chip-row" role="group" aria-label="보기">
+          <button type="button" className={`chip${onlyOpen ? ' is-active' : ''}`} aria-pressed={onlyOpen} onClick={() => setOnlyOpen(true)}>
+            답 없는 것 {openCount}
+          </button>
+          <button type="button" className={`chip${onlyOpen ? '' : ' is-active'}`} aria-pressed={!onlyOpen} onClick={() => setOnlyOpen(false)}>
+            전체 {slots.length}
+          </button>
+        </div>
+      </section>
+
+      {groups.length === 0 && (
+        <div className="empty">
+          <h1 className="big-title">{slots.length === 0 ? '아직 계획이 없어요' : '모두 답했어요'}</h1>
+          {slots.length > 0 && (
+            <button type="button" className="btn is-ghost" onClick={() => setOnlyOpen(false)}>
+              전체 보기
+            </button>
+          )}
+        </div>
+      )}
+
+      {groups.map(([memberId, groupSlots]) => {
+        const left = groupSlots.filter(isUnresolved).length
+        return (
+          <section key={memberId ?? 'none'} className="block" aria-label={memberId === null ? '담당 없음' : memberName(memberId)}>
+            <div className="block-head">
+              <h2>{memberId === null ? '담당 없음' : memberName(memberId)}</h2>
+              <span className="count">{left > 0 ? `${left}건 남음` : '끝'}</span>
+            </div>
+            <div className="quick-list">
+              {groupSlots.map((slot) => (
+                <QuickReport
+                  key={slot.id}
+                  board={board}
+                  slot={slot}
+                  bookerId={slot.assigneeMemberId}
+                  variant="admin"
+                  onDetail={(mode) => setSheet({ kind: 'slot', slotId: slot.id, mode })}
+                />
+              ))}
+            </div>
+          </section>
+        )
+      })}
+
+      {!onlyOpen && view.unplanned.length > 0 && (
+        <section className="block" aria-label="계획에 없던 예약">
+          <div className="block-head">
+            <h2>계획에 없던 예약</h2>
+            <span className="count">{view.unplanned.length}건</span>
+          </div>
+          <div className="rows">
+            {view.unplanned.map((reservation) => (
+              <button key={reservation.id} type="button" className="row-btn" onClick={() => setSheet({ kind: 'extraDetail', reservationId: reservation.id })}>
+                <span className="row-main">
+                  <b>
+                    {dateLabel(reservation.playDate)} {hoursLabel(reservation.startHour, reservation.endHour)}
+                  </b>
+                  <span>
+                    <strong>{memberName(reservation.bookerMemberId)}</strong> · {reservation.courtNo}번 코트
+                  </span>
+                </span>
+                <span className="badge is-point">계획 외</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <button type="button" className="text-btn" onClick={() => setSheet({ kind: 'extra' })}>
+        + 계획에 없던 예약 넣기
+      </button>
+
+      {sheet?.kind === 'slot' && openSlot && (
+        <SlotSheet key={`${openSlot.id}-${sheet.mode}`} board={board} slot={openSlot} initialMode={sheet.mode} onClose={() => setSheet(null)} />
+      )}
+      {sheet?.kind === 'extra' && <ExtraReservationSheet board={board} onClose={() => setSheet(null)} />}
+      {sheet?.kind === 'extraDetail' && openReservation && (
+        <ExtraReservationDetailSheet board={board} reservation={openReservation} onClose={() => setSheet(null)} />
+      )}
     </>
   )
 }

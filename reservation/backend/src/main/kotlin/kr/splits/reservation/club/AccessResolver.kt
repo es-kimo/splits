@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component
  *
  * - X-Club-Token: 모임 링크에 들어 있는 값. 모든 요청에 필요하다.
  * - X-Member-Id: 화면에서 고른 이름. 본인 확인이 아니라 기록용이다.
- * - X-Admin-Token: PIN을 넣고 받은 총무 토큰.
+ * - X-Admin-Token: PIN을 넣고 받은 관리자 토큰.
  */
 @Component
 class AccessResolver(
@@ -36,7 +36,7 @@ class AccessResolver(
 
     fun requireAdmin(club: Club, adminToken: String?) {
         if (!adminAuthService.isValid(club, adminToken)) {
-            throw UnauthorizedException("총무 PIN을 다시 입력해 주세요.", "ADMIN_TOKEN_INVALID")
+            throw UnauthorizedException("관리자 PIN을 다시 입력해 주세요.", "ADMIN_TOKEN_INVALID")
         }
     }
 

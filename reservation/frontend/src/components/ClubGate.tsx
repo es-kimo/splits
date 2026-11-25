@@ -80,19 +80,48 @@ export function ClubGate({ children }: { children: ReactNode }) {
   )
 }
 
-/** 이름을 고른 사람에게만 안쪽 화면을 보여준다. 고른 이름이 빠졌으면 다시 고르게 한다. */
-export function MemberGate({ children }: { children: ReactNode }) {
+/**
+ * 이름을 고른 사람에게만 안쪽 화면을 보여준다. 고른 이름이 빠졌으면 다시 고르게 한다.
+ * inline이면 화면 전체를 바꾸지 않고 그 자리에서 이름을 고르게 한다(관리자 화면에서 쓴다).
+ */
+export function MemberGate({ children, inline = false }: { children: ReactNode; inline?: boolean }) {
   const { club } = useClubContext()
   const { memberId } = useSession()
   const me = club.members.find((member) => member.id === memberId && member.active) ?? null
 
   if (me) return <MeContext.Provider value={me}>{children}</MeContext.Provider>
+  if (inline) {
+    return (
+      <section className="block" aria-label="이름 고르기">
+        <div className="block-head">
+          <h2>먼저 본인 이름을 골라 주세요</h2>
+        </div>
+        <p className="hint">대신 넣은 결과에 "누가 넣었는지"로 남아요.</p>
+        <NameChoices />
+      </section>
+    )
+  }
   return <NamePicker />
+}
+
+function NameChoices() {
+  const { club } = useClubContext()
+  const active = club.members.filter((member) => member.active)
+
+  if (active.length === 0) return <div className="note-box">아직 등록된 이름이 없어요. 관리자가 이름을 넣으면 여기에 보여요.</div>
+  return (
+    <div className="name-grid">
+      {active.map((member) => (
+        <button key={member.id} type="button" className="name-btn" onClick={() => session.setMemberId(member.id)}>
+          {member.name}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 export function NamePicker() {
   const { club } = useClubContext()
-  const active = club.members.filter((member) => member.active)
 
   return (
     <main className="page">
@@ -101,20 +130,10 @@ export function NamePicker() {
         <h1>이름을 골라 주세요</h1>
         <p className="lead">한 번만 고르면 다음부터는 바로 열려요.</p>
       </header>
-      {active.length > 0 ? (
-        <div className="name-grid">
-          {active.map((member) => (
-            <button key={member.id} type="button" className="name-btn" onClick={() => session.setMemberId(member.id)}>
-              {member.name}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="note-box">아직 등록된 이름이 없어요. 총무가 이름을 넣으면 여기에 보여요.</div>
-      )}
-      <p className="hint">내 이름이 없으면 총무에게 알려 주세요.</p>
-      <Link to="/admin" className="link-btn" style={{ alignSelf: 'flex-start' }}>
-        총무 관리 화면
+      <NameChoices />
+      <p className="hint">내 이름이 없으면 관리자에게 알려 주세요.</p>
+      <Link to="/admin" className="text-btn">
+        관리자 화면
       </Link>
     </main>
   )

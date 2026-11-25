@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bookingLinkFor, buildBoardView } from './boardView'
 import { countdownLabel, dateLabel, isWeekend, kstTimeLabel } from './dates'
-import { buildShareText } from './shareText'
+import { buildPlanNotice, buildShareText } from './shareText'
 import type { Board, Member, Reservation, Slot } from './types'
 
 const members: Member[] = [
@@ -150,6 +150,33 @@ describe('buildShareText', () => {
         '12/24(목) 16~18 1코트 (다온)',
         '',
         'https://court.example',
+      ].join('\n'),
+    )
+  })
+})
+
+describe('buildPlanNotice', () => {
+  it('예약 전에 카톡방에 올릴 계획 공지를 만든다', () => {
+    const names = new Map(members.map((m) => [m.id, m.name]))
+    const text = buildPlanNotice({
+      board: sample,
+      memberName: (id) => (id === null ? '없음' : (names.get(id) ?? '알 수 없음')),
+      link: 'https://court.example/g/token',
+    })
+
+    expect(text).toBe(
+      [
+        '[12월 예약] 예약 계획',
+        '예약 시작: 11/25 10:00',
+        '',
+        '1. 가람 : [3번코트] 12/5(토) 14~16시',
+        '2. 나래 : [3번코트] 12/12(토) 16~18시',
+        '3. 나래 : [3번코트] 12/12(토) 14~16시',
+        '4. 담당없음 : [아무코트] 12/13(일) 10~12시',
+        '5. 담당없음 : [아무코트] 12/20(일) 10~12시',
+        '',
+        '잡았으면 아래 주소에서 알려 주세요. 못 잡았을 때도 눌러 주세요.',
+        'https://court.example/g/token',
       ].join('\n'),
     )
   })
