@@ -46,6 +46,21 @@ export function defaultMonth(items: PlanItem[], opensAt: string): YearMonth {
   return shiftMonth({ year, month }, 1)
 }
 
+/**
+ * 달력을 열 때 먼저 고를 날짜. 오늘 이후로 가장 가까운 날짜, 다 지났으면 마지막 날짜.
+ * 날짜가 하나도 없으면 null.
+ */
+export function focusDate(dates: string[], today: string): string | null {
+  const sorted = [...new Set(dates)].sort()
+  if (sorted.length === 0) return null
+  return sorted.find((date) => date >= today) ?? sorted[sorted.length - 1]
+}
+
+export function monthOf(iso: string): YearMonth {
+  const { year, month } = parseDate(iso)
+  return { year, month }
+}
+
 export function nextSlotNo(items: PlanItem[]): number {
   return items.reduce((max, item) => Math.max(max, item.slotNo), 0) + 1
 }

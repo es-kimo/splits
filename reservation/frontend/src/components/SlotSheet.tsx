@@ -196,12 +196,12 @@ export function SlotSheet({ board, slot, initialMode = 'menu', onClose }: SlotSh
 }
 
 /** 계획에 없는 예약을 잡았을 때 넣는 창. */
-export function ExtraReservationSheet({ board, onClose }: { board: Board; onClose: () => void }) {
+export function ExtraReservationSheet({ board, initialDate = null, onClose }: { board: Board; initialDate?: string | null; onClose: () => void }) {
   const { club } = useClubContext()
   const me = useMe()
   const toast = useToast()
   const { run, pending, error } = useBoardAction(board.round.id)
-  const [playDate, setPlayDate] = useState('')
+  const [playDate, setPlayDate] = useState(initialDate ?? '')
   const [startHour, setStartHour] = useState<number>(START_HOURS[0])
   const [courtNo, setCourtNo] = useState<number>(COURTS[0])
   const [bookerId, setBookerId] = useState<number>(me.id)

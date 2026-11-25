@@ -3,17 +3,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
 import { copyText } from '../lib/clipboard'
 import { COURTS, SLOT_HOURS, START_HOURS } from '../lib/config'
-import { courtPrefLabel, dateLabel, hoursLabel, parseDate, weekdayIndex } from '../lib/dates'
+import { courtPrefLabel, dateLabel, hoursLabel } from '../lib/dates'
 import {
   autoAssign,
   changedCount,
   countsByMember,
   defaultMonth,
   isInMonth,
-  monthGrid,
   nextSlotNo,
   renumberByWhen,
-  shiftMonth,
   shortName,
   sortByWhen,
 } from '../lib/planDraft'
@@ -22,10 +20,9 @@ import { keys } from '../lib/queries'
 import type { Board, Member, PlanItem, SlotState } from '../lib/types'
 import { ErrorBox, useAdminAction } from './adminAction'
 import { useClubContext } from './ClubGate'
+import { CalendarLegend, MonthCalendar, type CalendarPill } from './MonthCalendar'
 import { Sheet } from './Sheet'
 import { useToast } from './Toast'
-
-const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토']
 
 type Editing = { kind: 'new'; playDate: string; startHour: number } | { kind: 'edit'; slotNo: number } | { kind: 'fill' }
 
@@ -33,10 +30,10 @@ const STATE_LABEL: Record<SlotState, string> = {
   PLANNED: '',
   SECURED: '확보',
   NEED_HELP: '도움 필요',
-  CLOSED: '마감',
+  CLOSED: '놓침',
 }
 
-function stateClass(state: SlotState | null, assigned: boolean): string {
+function stateClass(state: SlotState | null, assigned: boolean): CalendarPill['tone'] {
   if (state === 'SECURED') return 'is-secured'
   if (state === 'NEED_HELP') return 'is-help'
   if (state === 'CLOSED') return 'is-closed'
@@ -113,7 +110,21 @@ export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
   const counts = useMemo(() => countsByMember(items), [items])
   const activeMembers = useMemo(() => club.members.filter((member) => member.active), [club.members])
   const unassigned = counts.get(null)?.total ?? 0
-  const weeks = useMemo(() => monthGrid(month), [month])
+
+  const pillsOf = (date: string): CalendarPill[] => [
+    ...(itemsByDate.get(date) ?? []).map((item) => ({
+      key: item.slotNo,
+      hour: item.startHour,
+      label: item.assigneeMemberId === null ? '?' : shortName(memberName(item.assigneeMemberId)),
+      tone: stateClass(stateOf(item), item.assigneeMemberId !== null),
+    })),
+    ...(unplannedByDate.get(date) ?? []).map((reservation) => ({
+      key: `r${reservation.id}`,
+      hour: reservation.startHour,
+      label: shortName(memberName(reservation.bookerMemberId)),
+      tone: 'is-extra' as const,
+    })),
+  ]
 
   const save = async () => {
     if (draft === null) return
@@ -143,68 +154,26 @@ export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
   const editingItem = editing?.kind === 'edit' ? (items.find((item) => item.slotNo === editing.slotNo) ?? null) : null
 
   return (
-    <section className="card" aria-label="달력으로 배정">
-      <div className="card-head">
-        <h2>달력으로 배정</h2>
+    <section className="block" aria-label="달력으로 배정">
+      <div className="block-head">
+        <h2>누가 어디를 잡을지</h2>
         <span className="count">
           {items.length}건{unassigned > 0 && ` · 담당 없음 ${unassigned}건`}
         </span>
       </div>
       <div className="stack">
-        <p className="hint">날짜를 누른 뒤 시간 옆의 "추가"로 계획을 만들어요. 다 정하고 "저장"을 눌러야 현황판에 반영돼요.</p>
+        <p className="hint">날짜를 누르고 시간 옆 "추가"로 계획을 만들어요. "저장"을 눌러야 현황판에 반영돼요.</p>
 
-        <div className="cal-nav">
-          <button type="button" className="btn is-ghost is-small" aria-label="이전 달" onClick={() => setMonth(shiftMonth(month, -1))}>
-            ‹
-          </button>
-          <b aria-live="polite">
-            {month.year}년 {month.month}월
-          </b>
-          <button type="button" className="btn is-ghost is-small" aria-label="다음 달" onClick={() => setMonth(shiftMonth(month, 1))}>
-            ›
-          </button>
-        </div>
-
-        <div className="cal" aria-label={`${month.year}년 ${month.month}월`}>
-          {WEEKDAY_LABELS.map((label, index) => (
-            <div key={label} className={`cal-dow${index === 0 ? ' is-sun' : index === 6 ? ' is-sat' : ''}`}>
-              {label}
-            </div>
-          ))}
-          {weeks.flat().map((date, index) => {
-            if (date === null) return <div key={`blank-${index}`} className="cal-cell is-empty" />
-            const dayItems = itemsByDate.get(date) ?? []
-            const extra = unplannedByDate.get(date)?.length ?? 0
-            const weekday = weekdayIndex(date)
-            return (
-              <button
-                key={date}
-                type="button"
-                className={`cal-cell${date === selectedDate ? ' is-selected' : ''}`}
-                aria-pressed={date === selectedDate}
-                aria-label={`${dateLabel(date)} 계획 ${dayItems.length}건`}
-                onClick={() => setSelectedDate(date)}
-              >
-                <span className={`cal-day${weekday === 0 ? ' is-sun' : weekday === 6 ? ' is-sat' : ''}`}>{parseDate(date).day}</span>
-                {dayItems.map((item) => (
-                  <span key={item.slotNo} className={`cal-pill ${stateClass(stateOf(item), item.assigneeMemberId !== null)}`}>
-                    <i>{item.startHour}</i>
-                    {item.assigneeMemberId === null ? '?' : shortName(memberName(item.assigneeMemberId))}
-                  </span>
-                ))}
-                {extra > 0 && <span className="cal-extra">외 {extra}</span>}
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="cal-legend" aria-hidden="true">
-          <span className="cal-pill">배정</span>
-          <span className="cal-pill is-open">담당 없음</span>
-          <span className="cal-pill is-secured">확보</span>
-          <span className="cal-pill is-help">도움 필요</span>
-          <span className="cal-pill is-closed">마감</span>
-        </div>
+        <MonthCalendar month={month} onMonthChange={setMonth} selectedDate={selectedDate} onSelect={setSelectedDate} pillsOf={pillsOf} />
+        <CalendarLegend
+          items={[
+            { label: '배정', tone: '' },
+            { label: '담당 없음', tone: 'is-open' },
+            { label: '확보', tone: 'is-secured' },
+            { label: '도움 필요', tone: 'is-help' },
+            { label: '놓침', tone: 'is-closed' },
+          ]}
+        />
 
         {selectedDate !== null && isInMonth(selectedDate, month) ? (
           <DayPanel

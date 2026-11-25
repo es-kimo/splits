@@ -30,7 +30,7 @@ function Message({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <main className="page">
       <div className="center-screen">
-        <h1 style={{ fontSize: 27, fontWeight: 800, letterSpacing: '-0.03em', lineHeight: 1.34 }}>{title}</h1>
+        <h1 className="big-title">{title}</h1>
         {children}
       </div>
     </main>

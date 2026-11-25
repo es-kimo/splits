@@ -79,6 +79,14 @@ describe('buildBoardView', () => {
     expect(buildBoardView(sample, members, null).mine).toEqual([])
   })
 
+  it('내가 맡았거나 내 이름으로 잡아서 끝난 슬롯을 따로 모은다', () => {
+    // 3번은 2번 모임원 담당인데 1번 모임원이 잡았다. 두 사람 모두에게 끝난 일로 보인다.
+    expect(buildBoardView(sample, members, 1).mineDone.map((s) => s.slotNo)).toEqual([3])
+    expect(buildBoardView(sample, members, 2).mineDone.map((s) => s.slotNo)).toEqual([3])
+    expect(buildBoardView(sample, members, 3).mineDone).toEqual([])
+    expect(buildBoardView(sample, members, null).mineDone).toEqual([])
+  })
+
   it('맡은 사람이 못 하거나 담당이 없는 슬롯을 도움 필요로 모으되 내 것은 뺀다', () => {
     expect(buildBoardView(sample, members, 1).needHelp.map((s) => s.slotNo)).toEqual([2, 5])
     expect(buildBoardView(sample, members, 2).needHelp.map((s) => s.slotNo)).toEqual([5])

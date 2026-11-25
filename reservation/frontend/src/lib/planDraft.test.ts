@@ -4,6 +4,7 @@ import {
   changedCount,
   countsByMember,
   defaultMonth,
+  focusDate,
   monthGrid,
   nextSlotNo,
   renumberByWhen,
@@ -51,6 +52,21 @@ describe('defaultMonth', () => {
     const items = [item(1, '2027-01-03', 10), item(2, '2026-12-05', 16)]
 
     expect(defaultMonth(items, '2026-11-25T10:00:00+09:00')).toEqual({ year: 2026, month: 12 })
+  })
+})
+
+describe('focusDate', () => {
+  const dates = ['2026-12-12', '2026-12-05', '2026-12-05', '2026-12-19']
+
+  it('오늘 이후로 가장 가까운 날짜를 고른다. 오늘도 포함한다', () => {
+    expect(focusDate(dates, '2026-11-25')).toBe('2026-12-05')
+    expect(focusDate(dates, '2026-12-05')).toBe('2026-12-05')
+    expect(focusDate(dates, '2026-12-06')).toBe('2026-12-12')
+  })
+
+  it('다 지났으면 마지막 날짜, 날짜가 없으면 null이다', () => {
+    expect(focusDate(dates, '2027-01-01')).toBe('2026-12-19')
+    expect(focusDate([], '2026-12-05')).toBeNull()
   })
 })
 

@@ -20,15 +20,24 @@ export function AdminPage() {
 
   return (
     <>
-      <div className="topbar">
-        <div className="topbar-inner">
-          <span className="topbar-title">{club.name} · 총무</span>
-          <Link to="/" className="link-btn">
+      <header className="appbar is-wide">
+        <div className="appbar-inner">
+          <div className="appbar-title">
+            <span>{club.name}</span>
+            <b>총무 관리</b>
+          </div>
+          <Link to="/" className="appbar-btn">
             현황판으로
           </Link>
         </div>
-      </div>
-      <main className="page is-wide">{adminToken ? <AdminContent /> : <PinForm />}</main>
+      </header>
+      {adminToken ? (
+        <AdminContent />
+      ) : (
+        <main className="page">
+          <PinForm />
+        </main>
+      )}
     </>
   )
 }
@@ -45,7 +54,7 @@ function PinForm() {
 
   return (
     <form className="center-screen" onSubmit={(event) => void submit(event)}>
-      <h1 style={{ fontSize: 27, fontWeight: 800, letterSpacing: '-0.03em' }}>총무 PIN을 넣어 주세요</h1>
+      <h1 className="big-title">총무 PIN을 넣어 주세요</h1>
       <p className="lead">계획과 모임원을 고칠 때만 필요해요.</p>
       <ErrorBox message={error} />
       <input
@@ -64,76 +73,162 @@ function PinForm() {
   )
 }
 
+type AdminTab = 'plan' | 'round' | 'club'
+
+/**
+ * 총무가 하는 일을 세 갈래로 나눈다.
+ *  - 배정: 누가 어디를 잡을지 (가장 자주 쓴다)
+ *  - 회차: 예약이 열리는 시각과 예약 사이트 주소
+ *  - 모임: 모임원과 모임 링크
+ */
 function AdminContent() {
   const { club } = useClubContext()
   const [roundId, setRoundId] = useState<number | 'new' | null>(club.currentRoundId ?? 'new')
   const selected = typeof roundId === 'number' && club.rounds.some((round) => round.id === roundId) ? roundId : null
   const board = useBoard(selected).data
+  const activeMembers = club.members.filter((member) => member.active).length
+  // 처음 쓰는 총무는 모임원 → 회차 → 배정 순서로 채워야 한다. 비어 있는 단계부터 보여준다.
+  const [tab, setTab] = useState<AdminTab>(() => (activeMembers === 0 ? 'club' : club.currentRoundId === null ? 'round' : 'plan'))
+  const [dirty, setDirty] = useState(false)
+
+  const leaveOk = () => !dirty || window.confirm('저장하지 않은 배정이 있어요. 버리고 넘어갈까요?')
+  const switchTab = (next: AdminTab) => {
+    if (next === tab || !leaveOk()) return
+    setDirty(false)
+    setTab(next)
+  }
+  const switchRound = (next: number | 'new') => {
+    if (!leaveOk()) return
+    setDirty(false)
+    setRoundId(next)
+    if (next === 'new') setTab('round')
+  }
+
+  const tabs: { id: AdminTab; label: string }[] = [
+    { id: 'plan', label: '배정' },
+    { id: 'round', label: '회차' },
+    { id: 'club', label: '모임' },
+  ]
 
   return (
     <>
-      <header className="page-head">
-        <h1>총무 관리</h1>
-      </header>
-      <LinkSection />
-      <MembersSection />
-      <section className="card" aria-label="회차 선택">
-        <label className="field">
-          <span>고칠 회차</span>
-          <select
-            className="select"
-            value={selected ?? 'new'}
-            onChange={(event) => setRoundId(event.target.value === 'new' ? 'new' : Number(event.target.value))}
-          >
-            {club.rounds.map((round) => (
-              <option key={round.id} value={round.id}>
-                {round.title}
-              </option>
-            ))}
-            <option value="new">새 회차 만들기</option>
-          </select>
-        </label>
-      </section>
-      {selected === null ? (
-        <RoundSection key="new" board={null} onSaved={setRoundId} />
-      ) : board && board.round.id === selected ? (
-        <>
-          <RoundSection key={`round-${selected}`} board={board} onSaved={setRoundId} />
-          <PlanEditor key={`plan-${selected}`} board={board} />
-        </>
-      ) : (
-        <p className="hint">회차를 불러오는 중이에요.</p>
+      {club.rounds.length > 0 && (
+        <div className="strip is-wide">
+          <div className="strip-inner">
+            <label className="round-pick">
+              <span>회차</span>
+              <select className="select" value={selected ?? 'new'} onChange={(event) => switchRound(event.target.value === 'new' ? 'new' : Number(event.target.value))}>
+                {club.rounds.map((round) => (
+                  <option key={round.id} value={round.id}>
+                    {round.title}
+                  </option>
+                ))}
+                <option value="new">새 회차 만들기</option>
+              </select>
+            </label>
+          </div>
+        </div>
       )}
-      <button type="button" className="link-btn" style={{ alignSelf: 'center' }} onClick={() => session.setAdminToken(null)}>
-        총무 화면 잠그기
-      </button>
+      <div className="subbar is-wide">
+        <div className="subbar-inner">
+          <div className="tabs" role="tablist">
+            {tabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === item.id}
+                className={`tab${tab === item.id ? ' is-active' : ''}`}
+                onClick={() => switchTab(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <main className="page is-wide">
+        {tab === 'plan' &&
+          (selected === null ? (
+            <div className="empty">
+              <h1 className="big-title">회차를 먼저 만들어 주세요</h1>
+              <p className="lead">예약이 열리는 날짜와 시각을 넣으면 배정을 시작할 수 있어요.</p>
+              <button type="button" className="btn" onClick={() => switchTab('round')}>
+                회차 만들기
+              </button>
+            </div>
+          ) : board && board.round.id === selected ? (
+            <PlanEditor key={`plan-${selected}`} board={board} onDirtyChange={setDirty} />
+          ) : (
+            <p className="hint">회차를 불러오는 중이에요.</p>
+          ))}
+
+        {tab === 'round' &&
+          (selected === null ? (
+            <RoundSection
+              key="new"
+              board={null}
+              onSaved={(id) => {
+                setRoundId(id)
+                setTab('plan')
+              }}
+            />
+          ) : board && board.round.id === selected ? (
+            <RoundSection key={`round-${selected}`} board={board} onSaved={setRoundId} />
+          ) : (
+            <p className="hint">회차를 불러오는 중이에요.</p>
+          ))}
+
+        {tab === 'club' && (
+          <>
+            <MembersSection />
+            <LinkSection />
+            <button type="button" className="text-btn" onClick={() => session.setAdminToken(null)}>
+              총무 화면 잠그기
+            </button>
+          </>
+        )}
+      </main>
     </>
   )
 }
 
-/** 계획을 고치는 두 가지 방법. 달력에서 하나씩 정하거나, 카톡 공지 글을 통째로 붙여넣는다. */
-function PlanEditor({ board }: { board: Board }) {
+/** 계획을 고치는 두 가지 방법. 달력이 기본이고, 카톡 공지 글을 통째로 붙여넣는 방법은 그 아래에 둔다. */
+function PlanEditor({ board, onDirtyChange }: { board: Board; onDirtyChange: (dirty: boolean) => void }) {
   const [mode, setMode] = useState<'calendar' | 'text'>('calendar')
   const [dirty, setDirty] = useState(false)
 
-  const switchTo = (next: 'calendar' | 'text') => {
-    if (next === mode) return
-    if (dirty && !window.confirm('저장하지 않은 배정이 있어요. 버리고 넘어갈까요?')) return
-    setDirty(false)
-    setMode(next)
+  const report = (next: boolean) => {
+    setDirty(next)
+    onDirtyChange(next)
+  }
+
+  if (mode === 'text') {
+    return (
+      <>
+        <button type="button" className="text-btn is-back" onClick={() => setMode('calendar')}>
+          ‹ 달력으로 돌아가기
+        </button>
+        <PlanSection board={board} />
+      </>
+    )
   }
 
   return (
     <>
-      <div className="chip-row" role="group" aria-label="계획을 고치는 방법">
-        <button type="button" className={`chip grow${mode === 'calendar' ? ' is-active' : ''}`} aria-pressed={mode === 'calendar'} onClick={() => switchTo('calendar')}>
-          달력으로 배정
-        </button>
-        <button type="button" className={`chip grow${mode === 'text' ? ' is-active' : ''}`} aria-pressed={mode === 'text'} onClick={() => switchTo('text')}>
-          공지 글로 넣기
-        </button>
-      </div>
-      {mode === 'calendar' ? <PlanCalendar board={board} onDirtyChange={setDirty} /> : <PlanSection board={board} />}
+      <PlanCalendar board={board} onDirtyChange={report} />
+      <button
+        type="button"
+        className="text-btn"
+        onClick={() => {
+          if (dirty && !window.confirm('저장하지 않은 배정이 있어요. 버리고 넘어갈까요?')) return
+          report(false)
+          setMode('text')
+        }}
+      >
+        카톡 공지 글을 붙여넣어 한 번에 넣기
+      </button>
     </>
   )
 }
@@ -144,12 +239,12 @@ function LinkSection() {
   const link = `${window.location.origin}/g/${clubToken ?? ''}`
 
   return (
-    <section className="card" aria-label="모임 링크">
-      <div className="card-head">
+    <section className="block" aria-label="모임 링크">
+      <div className="block-head">
         <h2>모임 링크</h2>
       </div>
       <div className="stack">
-        <p className="hint">이 링크를 아는 사람은 누구나 현황을 보고 바꿀 수 있어요. 모임 카톡방에만 올려 주세요.</p>
+        <p className="hint">이 링크로 들어온 사람은 이름을 고르고 바로 쓸 수 있어요. 모임 카톡방에만 올려 주세요.</p>
         <button
           type="button"
           className="btn is-ghost is-block"
@@ -188,8 +283,8 @@ function MembersSection() {
   }
 
   return (
-    <section className="card" aria-label="모임원">
-      <div className="card-head">
+    <section className="block" aria-label="모임원">
+      <div className="block-head">
         <h2>모임원</h2>
         <span className="count">{club.members.filter((member) => member.active).length}명</span>
       </div>
@@ -247,8 +342,8 @@ function RoundSection({ board, onSaved }: { board: Board | null; onSaved: (round
   }
 
   return (
-    <section className="card" aria-label="회차 정보">
-      <div className="card-head">
+    <section className="block" aria-label="회차 정보">
+      <div className="block-head">
         <h2>{round ? '회차 정보' : '새 회차'}</h2>
       </div>
       <form className="stack" onSubmit={(event) => void save(event)}>
@@ -353,8 +448,8 @@ function PlanSection({ board }: { board: Board }) {
   const canSave = preview !== null && preview.errors.length === 0 && unknownNames.length === 0
 
   return (
-    <section className="card" aria-label="계획">
-      <div className="card-head">
+    <section className="block" aria-label="계획">
+      <div className="block-head">
         <h2>공지 글로 넣기</h2>
         <span className="count">저장된 {board.slots.length}건</span>
       </div>

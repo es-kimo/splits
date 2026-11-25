@@ -64,6 +64,12 @@ export function countdownLabel(remainingMs: number): string {
   return `${minutes}분 ${String(seconds).padStart(2, '0')}초`
 }
 
+/** 한국 시간 기준 오늘 날짜 'YYYY-MM-DD'. */
+export function kstToday(epochMs: number): string {
+  const kst = new Date(epochMs + 9 * 60 * 60 * 1000)
+  return toIsoDate({ year: kst.getUTCFullYear(), month: kst.getUTCMonth() + 1, day: kst.getUTCDate() })
+}
+
 /** 서버가 준 시각(오프셋 포함)을 한국 시간 "11/25 10:12"로. */
 export function kstTimeLabel(epochMs: number): string {
   const kst = new Date(epochMs + 9 * 60 * 60 * 1000)

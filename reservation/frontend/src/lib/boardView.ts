@@ -20,6 +20,8 @@ export interface PersonSummary {
 export interface BoardView {
   /** 내가 맡았고 아직 끝나지 않은 슬롯. */
   mine: SlotView[]
+  /** 내가 맡았거나 내 이름으로 잡아서 이미 끝난 슬롯. */
+  mineDone: SlotView[]
   /** 맡은 사람이 못 하거나 담당이 없는 슬롯. 내 것은 뺀다. */
   needHelp: SlotView[]
   byDate: DateGroup[]
@@ -46,6 +48,12 @@ export function buildBoardView(board: Board, members: Member[], myId: number | n
     .sort(bySchedule)
 
   const mine = slots.filter((slot) => myId !== null && slot.assigneeMemberId === myId && isUnresolved(slot))
+  const mineDone = slots.filter(
+    (slot) =>
+      myId !== null &&
+      !isUnresolved(slot) &&
+      (slot.assigneeMemberId === myId || slot.reservation?.bookerMemberId === myId),
+  )
   const needHelp = slots.filter(
     (slot) =>
       !mine.includes(slot) &&
@@ -80,7 +88,7 @@ export function buildBoardView(board: Board, members: Member[], myId: number | n
     }))
     .sort((a, b) => b.weekend + b.weekday - (a.weekend + a.weekday) || a.name.localeCompare(b.name, 'ko'))
 
-  return { mine, needHelp, byDate, unplanned, people }
+  return { mine, mineDone, needHelp, byDate, unplanned, people }
 }
 
 /** 슬롯에서 열 예약 페이지. 계획한 코트의 주소가 있으면 그쪽, 없으면 목록 주소. */
