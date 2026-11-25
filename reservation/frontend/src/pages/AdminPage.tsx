@@ -1,9 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { ErrorBox, useAdminAction } from '../components/adminAction'
 import { useClubContext } from '../components/ClubGate'
+import { PlanCalendar } from '../components/PlanCalendar'
 import { useToast } from '../components/Toast'
-import { ApiError, api, errorMessage } from '../lib/api'
+import { api } from '../lib/api'
 import { copyText } from '../lib/clipboard'
 import { COURTS } from '../lib/config'
 import { courtPrefLabel, dateLabel, hoursLabel } from '../lib/dates'
@@ -26,39 +28,8 @@ export function AdminPage() {
           </Link>
         </div>
       </div>
-      <main className="page">{adminToken ? <AdminContent /> : <PinForm />}</main>
+      <main className="page is-wide">{adminToken ? <AdminContent /> : <PinForm />}</main>
     </>
-  )
-}
-
-/** 총무 동작을 실행한다. 토큰이 만료됐으면 PIN 입력으로 돌려보낸다. */
-function useAdminAction() {
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const run = useCallback(async <T,>(action: () => Promise<T>): Promise<T | undefined> => {
-    setPending(true)
-    setError(null)
-    try {
-      return await action()
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'ADMIN_TOKEN_INVALID') session.setAdminToken(null)
-      setError(errorMessage(caught))
-      return undefined
-    } finally {
-      setPending(false)
-    }
-  }, [])
-
-  return { run, pending, error }
-}
-
-function ErrorBox({ message }: { message: string | null }) {
-  if (!message) return null
-  return (
-    <div className="note-box is-danger" role="alert">
-      {message}
-    </div>
   )
 }
 
@@ -128,7 +99,7 @@ function AdminContent() {
       ) : board && board.round.id === selected ? (
         <>
           <RoundSection key={`round-${selected}`} board={board} onSaved={setRoundId} />
-          <PlanSection key={`plan-${selected}`} board={board} />
+          <PlanEditor key={`plan-${selected}`} board={board} />
         </>
       ) : (
         <p className="hint">회차를 불러오는 중이에요.</p>
@@ -136,6 +107,33 @@ function AdminContent() {
       <button type="button" className="link-btn" style={{ alignSelf: 'center' }} onClick={() => session.setAdminToken(null)}>
         총무 화면 잠그기
       </button>
+    </>
+  )
+}
+
+/** 계획을 고치는 두 가지 방법. 달력에서 하나씩 정하거나, 카톡 공지 글을 통째로 붙여넣는다. */
+function PlanEditor({ board }: { board: Board }) {
+  const [mode, setMode] = useState<'calendar' | 'text'>('calendar')
+  const [dirty, setDirty] = useState(false)
+
+  const switchTo = (next: 'calendar' | 'text') => {
+    if (next === mode) return
+    if (dirty && !window.confirm('저장하지 않은 배정이 있어요. 버리고 넘어갈까요?')) return
+    setDirty(false)
+    setMode(next)
+  }
+
+  return (
+    <>
+      <div className="chip-row" role="group" aria-label="계획을 고치는 방법">
+        <button type="button" className={`chip grow${mode === 'calendar' ? ' is-active' : ''}`} aria-pressed={mode === 'calendar'} onClick={() => switchTo('calendar')}>
+          달력으로 배정
+        </button>
+        <button type="button" className={`chip grow${mode === 'text' ? ' is-active' : ''}`} aria-pressed={mode === 'text'} onClick={() => switchTo('text')}>
+          공지 글로 넣기
+        </button>
+      </div>
+      {mode === 'calendar' ? <PlanCalendar board={board} onDirtyChange={setDirty} /> : <PlanSection board={board} />}
     </>
   )
 }
@@ -357,7 +355,7 @@ function PlanSection({ board }: { board: Board }) {
   return (
     <section className="card" aria-label="계획">
       <div className="card-head">
-        <h2>계획</h2>
+        <h2>공지 글로 넣기</h2>
         <span className="count">저장된 {board.slots.length}건</span>
       </div>
       <div className="stack">
