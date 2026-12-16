@@ -6,16 +6,17 @@ import { MemberGate, useClubContext, useMe } from '../components/ClubGate'
 import { EventsFold, PeopleFold } from '../components/Folds'
 import { PlanCalendar } from '../components/PlanCalendar'
 import { QuickReport } from '../components/QuickReport'
-import { ExtraReservationDetailSheet, ExtraReservationSheet, SlotSheet, type SlotSheetMode } from '../components/SlotSheet'
+import { SlotSheet, type SlotSheetMode } from '../components/SlotSheet'
 import { StatusLine } from '../components/StatusLine'
 import { useToast } from '../components/Toast'
 import { api, serverNow } from '../lib/api'
 import { buildBoardView, isUnresolved, type SlotView } from '../lib/boardView'
 import { copyText } from '../lib/clipboard'
 import { COURTS } from '../lib/config'
-import { courtPrefLabel, dateLabel, hoursLabel, kstTimeLabel } from '../lib/dates'
+import { courtPrefLabel, dateLabel, hoursLabel, kstLocalInput, kstToday } from '../lib/dates'
+import { monthOf, shiftMonth, type YearMonth } from '../lib/planDraft'
 import { NO_ASSIGNEE_NAME, formatPlan, parsePlan, type PlanParseResult } from '../lib/planParser'
-import { keys, useBoard, useServerNow } from '../lib/queries'
+import { keys, useBoard } from '../lib/queries'
 import { session, useSession } from '../lib/session'
 import { buildPlanNotice, buildShareText } from '../lib/shareText'
 import type { Board, PlanItem } from '../lib/types'
@@ -79,21 +80,21 @@ function PinForm() {
   )
 }
 
-type AdminTab = 'home' | 'plan' | 'entry' | 'settings'
+type AdminTab = 'plan' | 'entry' | 'settings'
 
 const ADMIN_TABS: { id: AdminTab; label: string }[] = [
-  { id: 'home', label: '진행' },
   { id: 'plan', label: '배정' },
-  { id: 'entry', label: '결과 입력' },
+  { id: 'entry', label: '결과' },
   { id: 'settings', label: '설정' },
 ]
 
 /**
- * 관리자가 한 회차 동안 하는 일을 순서대로 돕는다.
- *  - 진행: 지금 어디까지 왔고 다음에 무엇을 하면 되는지
- *  - 배정: 누가 어디를 잡을지
- *  - 결과 입력: 카톡으로 받은 결과를 대신 넣기
- *  - 설정: 회차 정보, 모임원, 모임 링크
+ * 관리자가 원래 하던 일은 세 가지다. 달력에 나눠 적고, 카톡방에 올리고, 결과를 모은다.
+ * 화면도 그 순서를 따른다.
+ *  - 배정: 달력에서 누가 어디를 잡을지 정하고, 아래 버튼으로 계획 공지를 복사한다.
+ *  - 결과: 카톡으로 받은 결과를 대신 넣고, 아래 버튼으로 결과 글을 복사한다.
+ *  - 설정: 가끔 고치는 것(예약 사이트 주소, 모임원, 모임 링크).
+ * 회차는 "몇 월 예약인지"만 고르면 만들어진다.
  */
 function AdminContent() {
   const { club } = useClubContext()
@@ -101,8 +102,10 @@ function AdminContent() {
   const selected = typeof roundId === 'number' && club.rounds.some((round) => round.id === roundId) ? roundId : null
   const query = useBoard(selected)
   const board = query.data && query.data.round.id === selected ? query.data : null
-  const [tab, setTab] = useState<AdminTab>('home')
+  const [tab, setTab] = useState<AdminTab>('plan')
   const [dirty, setDirty] = useState(false)
+  // 방금 만든 회차는 고른 달의 달력부터 보여준다.
+  const [startMonth, setStartMonth] = useState<YearMonth | undefined>(undefined)
 
   const leaveOk = () => !dirty || window.confirm('저장하지 않은 배정이 있어요. 버리고 넘어갈까요?')
   const switchTab = (next: AdminTab) => {
@@ -114,24 +117,37 @@ function AdminContent() {
     if (!leaveOk()) return
     setDirty(false)
     setRoundId(next)
-    if (next === 'new') setTab('settings')
   }
-  const loading = selected !== null && board === null
+
+  if (selected === null) {
+    return (
+      <main className="page is-wide">
+        <NewRound
+          canCancel={club.rounds.length > 0}
+          onCancel={() => setRoundId(club.currentRoundId)}
+          onCreated={(id, month) => {
+            setStartMonth(month)
+            setRoundId(id)
+            setTab('plan')
+          }}
+        />
+      </main>
+    )
+  }
 
   return (
     <>
-      {club.rounds.length > 0 && (
+      {club.rounds.length > 1 && (
         <div className="strip is-wide">
           <div className="strip-inner">
             <label className="round-pick">
               <span>회차</span>
-              <select className="select" value={selected ?? 'new'} onChange={(event) => switchRound(event.target.value === 'new' ? 'new' : Number(event.target.value))}>
+              <select className="select" value={selected} onChange={(event) => switchRound(Number(event.target.value))}>
                 {club.rounds.map((round) => (
                   <option key={round.id} value={round.id}>
                     {round.title}
                   </option>
                 ))}
-                <option value="new">새 회차 만들기</option>
               </select>
             </label>
           </div>
@@ -157,43 +173,36 @@ function AdminContent() {
       </div>
 
       <main className="page is-wide">
-        {loading ? (
-          <p className="hint">회차를 불러오는 중이에요.</p>
+        {board === null ? (
+          <p className="hint">불러오는 중이에요.</p>
         ) : (
           <>
-            {tab === 'home' && <AdminHome key={`home-${selected}`} board={board} onGo={switchTab} />}
+            {tab === 'plan' && <PlanEditor key={`plan-${board.round.id}`} board={board} initialMonth={startMonth} onDirtyChange={setDirty} />}
 
-            {tab === 'plan' &&
-              (board ? (
-                <PlanEditor key={`plan-${board.round.id}`} board={board} onDirtyChange={setDirty} />
-              ) : (
-                <NeedRound onGo={() => switchTab('settings')} />
-              ))}
-
-            {tab === 'entry' &&
-              (board ? (
-                <MemberGate inline>
-                  <AdminEntry key={`entry-${board.round.id}`} board={board} />
-                </MemberGate>
-              ) : (
-                <NeedRound onGo={() => switchTab('settings')} />
-              ))}
+            {tab === 'entry' && (
+              <MemberGate inline>
+                <AdminEntry key={`entry-${board.round.id}`} board={board} />
+              </MemberGate>
+            )}
 
             {tab === 'settings' && (
               <>
-                <RoundSection
-                  key={board ? `round-${board.round.id}` : 'new'}
-                  board={board}
-                  onSaved={(id) => {
-                    setRoundId(id)
-                    if (!board) setTab('home')
-                  }}
-                />
-                <MembersSection />
                 <LinkSection />
-                <button type="button" className="text-btn" onClick={() => session.setAdminToken(null)}>
-                  관리자 화면 잠그기
-                </button>
+                <RoundSection key={`round-${board.round.id}`} board={board} onSaved={setRoundId} />
+                <MembersSection />
+                <div className="menu">
+                  <details className="menu-fold">
+                    <summary>카톡 공지 글로 한 번에 넣기</summary>
+                    <PlanSection key={`text-${board.round.id}`} board={board} />
+                  </details>
+                  <RecordFolds board={board} />
+                  <button type="button" className="menu-item" onClick={() => switchRound('new')}>
+                    다른 달 시작하기
+                  </button>
+                  <button type="button" className="menu-item" onClick={() => session.setAdminToken(null)}>
+                    관리자 화면 잠그기
+                  </button>
+                </div>
               </>
             )}
           </>
@@ -203,193 +212,66 @@ function AdminContent() {
   )
 }
 
-function NeedRound({ onGo }: { onGo: () => void }) {
+/**
+ * 회차를 시작한다. 묻는 것은 "몇 월 예약인지" 하나다.
+ * 이름은 "12월 예약"으로 붙이고, 예약 시작 시각과 예약 사이트 주소는 나중에 설정에서 넣는다.
+ */
+function NewRound({ canCancel, onCancel, onCreated }: { canCancel: boolean; onCancel: () => void; onCreated: (roundId: number, month: YearMonth) => void }) {
+  const queryClient = useQueryClient()
+  const { run, pending, error } = useAdminAction()
+  const months = useMemo(() => {
+    const today = monthOf(kstToday(serverNow()))
+    return [0, 1, 2].map((offset) => shiftMonth(today, offset))
+  }, [])
+
+  const start = async (month: YearMonth) => {
+    // 시작 시각을 모르는 채로 지어내지 않는다. 지금으로 넣어 두면 남은 시간 대신 확보 현황이 보인다.
+    const saved = await run(() => api.createRound({ title: `${month.month}월 예약`, opensAt: kstLocalInput(serverNow()) }))
+    if (!saved) return
+    await queryClient.invalidateQueries({ queryKey: keys.club })
+    onCreated(saved.id, month)
+  }
+
   return (
     <div className="empty">
-      <h1 className="big-title">회차를 먼저 만들어 주세요</h1>
-      <p className="lead">예약이 열리는 날짜와 시각을 넣으면 시작할 수 있어요.</p>
-      <button type="button" className="btn" onClick={onGo}>
-        회차 만들기
-      </button>
+      <h1 className="big-title">몇 월 예약을 준비하나요?</h1>
+      <p className="lead">고르면 바로 달력이 열려요. 달력에서 누가 어디를 잡을지 정하면 돼요.</p>
+      <ErrorBox message={error} />
+      <div className="name-grid" style={{ alignSelf: 'stretch' }}>
+        {months.map((month, index) => (
+          <button key={`${month.year}-${month.month}`} type="button" className="name-btn" disabled={pending} onClick={() => void start(month)}>
+            {month.month}월{index === 1 && ' (다음 달)'}
+          </button>
+        ))}
+      </div>
+      {canCancel && (
+        <button type="button" className="text-btn" onClick={onCancel}>
+          ‹ 돌아가기
+        </button>
+      )}
     </div>
   )
 }
 
-interface Step {
-  key: string
-  title: string
-  detail: string
-  done: boolean
-  /** 아래 고정 버튼에 쓰는 말. */
-  label: string
-  run: () => void
-}
-
-/**
- * 진행. 한 회차는 준비(모임원, 회차, 배정, 공지) → 당일(결과 받기) → 마무리(결과 올리기) 순서로 간다.
- * 끝난 단계는 체크로, 지금 할 단계는 아래 고정 버튼으로 보여준다.
- */
-function AdminHome({ board, onGo }: { board: Board | null; onGo: (tab: AdminTab) => void }) {
-  const { club, memberName } = useClubContext()
+/** 카톡방에 올릴 글 두 가지(계획 공지, 결과)를 복사한다. */
+function useShareCopy(board: Board) {
+  const { memberName } = useClubContext()
   const { clubToken } = useSession()
   const toast = useToast()
-  const now = useServerNow(15_000)
-  const view = useMemo(() => (board ? buildBoardView(board, club.members, null) : null), [board, club.members])
-
-  const memberCount = club.members.filter((member) => member.active).length
-  const slots = board?.slots ?? []
-  const unassigned = slots.filter((slot) => slot.assigneeMemberId === null).length
-  const unresolved = slots.filter(isUnresolved)
-  const opened = board !== null && now >= Date.parse(board.round.opensAt)
 
   const copy = async (text: string, done: string) => {
     const ok = await copyText(text)
     toast(ok ? done : '복사하지 못했어요. 다시 눌러 주세요.', ok ? 'info' : 'error')
   }
-  const copyNotice = () => {
-    if (!board) return
-    void copy(buildPlanNotice({ board, memberName, link: `${window.location.origin}/g/${clubToken ?? ''}` }), '계획 공지를 복사했어요. 카톡방에 붙여넣어 주세요.')
+  return {
+    copyNotice: () =>
+      void copy(buildPlanNotice({ board, memberName, link: `${window.location.origin}/g/${clubToken ?? ''}` }), '계획 공지를 복사했어요. 카톡방에 붙여넣어 주세요.'),
+    copyResult: () =>
+      void copy(buildShareText({ board, memberName, link: window.location.origin, nowMs: serverNow() }), '결과를 복사했어요. 카톡방에 붙여넣어 주세요.'),
   }
-  const copyResult = () => {
-    if (!board) return
-    void copy(buildShareText({ board, memberName, link: window.location.origin, nowMs: serverNow() }), '결과를 복사했어요. 카톡방에 붙여넣어 주세요.')
-  }
-
-  const steps: Step[] = [
-    {
-      key: 'members',
-      title: '모임원 넣기',
-      detail: memberCount > 0 ? `${memberCount}명` : '아직 없어요',
-      done: memberCount > 0,
-      label: '모임원 넣으러 가기',
-      run: () => onGo('settings'),
-    },
-    {
-      key: 'round',
-      title: '회차 만들기',
-      detail: board
-        ? `${kstTimeLabel(Date.parse(board.round.opensAt))}에 열려요${board.round.bookingUrl ? '' : ' · 예약 사이트 주소가 없어요'}`
-        : '예약이 열리는 날짜와 시각을 넣어요',
-      done: board !== null,
-      label: '회차 만들러 가기',
-      run: () => onGo('settings'),
-    },
-    {
-      key: 'plan',
-      title: '누가 어디를 잡을지 정하기',
-      detail: slots.length === 0 ? '아직 계획이 없어요' : `${slots.length}건${unassigned > 0 ? ` · 담당 없음 ${unassigned}건` : ''}`,
-      done: slots.length > 0 && unassigned === 0,
-      label: slots.length === 0 ? '배정 시작하기' : `담당 없는 ${unassigned}건 배정하기`,
-      run: () => onGo(board ? 'plan' : 'settings'),
-    },
-    {
-      key: 'notice',
-      title: '계획을 카톡방에 올리기',
-      detail: '계획과 들어오는 주소를 한 번에 복사해요',
-      // 올렸는지는 알 수 없다. 예약이 열렸으면 지난 단계로 본다.
-      done: opened,
-      label: '계획 공지 복사',
-      run: copyNotice,
-    },
-    {
-      key: 'entry',
-      title: '결과 받기',
-      detail: !opened ? '예약이 열리면 누가 답했는지 여기서 봐요' : unresolved.length > 0 ? `${unresolved.length}건이 아직 답이 없어요` : '모두 답했어요',
-      done: opened && slots.length > 0 && unresolved.length === 0,
-      label: `답 없는 ${unresolved.length}건 넣으러 가기`,
-      run: () => onGo(board ? 'entry' : 'settings'),
-    },
-    {
-      key: 'result',
-      title: '결과를 카톡방에 올리기',
-      detail: '확보한 시간과 놓친 시간을 정리해 복사해요',
-      done: false,
-      label: '카톡에 올릴 결과 복사',
-      run: copyResult,
-    },
-  ]
-  const currentIndex = steps.findIndex((step) => !step.done)
-  const current = steps[currentIndex]
-
-  // 답이 없는 계획을 담당자별로 묶는다. 누구에게 물어봐야 하는지 바로 보이게 한다.
-  const waiting = useMemo(() => {
-    const counts = new Map<number | null, number>()
-    for (const slot of unresolved) counts.set(slot.assigneeMemberId, (counts.get(slot.assigneeMemberId) ?? 0) + 1)
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])
-    // unresolved는 board.slots에서 매번 새로 만든다. 현황판이 바뀔 때만 다시 센다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board?.slots])
-
-  return (
-    <>
-      {board && <StatusLine board={board} />}
-
-      <section className="block" aria-label="진행 단계">
-        <div className="block-head">
-          <h2>이번 회차 진행</h2>
-          <span className="count">
-            {currentIndex + 1}/{steps.length}단계
-          </span>
-        </div>
-        <ol className="steps">
-          {steps.map((step, index) => {
-            const state = step.done ? 'is-done' : index === currentIndex ? 'is-now' : 'is-todo'
-            return (
-              <li key={step.key}>
-                <button type="button" className={`step ${state}`} onClick={step.run}>
-                  <span className="step-mark" aria-hidden="true">
-                    {step.done ? '✓' : index + 1}
-                  </span>
-                  <span className="step-main">
-                    <b>{step.title}</b>
-                    <span>{step.detail}</span>
-                  </span>
-                  {index === currentIndex && <span className="badge is-solid">지금</span>}
-                </button>
-              </li>
-            )
-          })}
-        </ol>
-      </section>
-
-      {board && opened && waiting.length > 0 && (
-        <section className="block" aria-label="답이 없는 사람">
-          <div className="block-head">
-            <h2>아직 답이 없는 사람</h2>
-            <span className="count">{unresolved.length}건</span>
-          </div>
-          <div className="rows">
-            {waiting.map(([memberId, count]) => (
-              <button key={memberId ?? 'none'} type="button" className="row-btn" onClick={() => onGo('entry')}>
-                <span className="row-main">
-                  <b>{memberId === null ? '담당 없음' : memberName(memberId)}</b>
-                </span>
-                <span className="row-side">{count}건 남음</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {board && view && (
-        <div className="menu">
-          <PeopleFold people={view.people} />
-          <EventsFold roundId={board.round.id} version={board.round.version} />
-        </div>
-      )}
-
-      <div className="dock">
-        <div className="dock-inner">
-          <button type="button" className="btn is-point is-block" onClick={current.run}>
-            {current.label}
-          </button>
-        </div>
-      </div>
-    </>
-  )
 }
 
-type EntrySheet = { kind: 'slot'; slotId: number; mode: SlotSheetMode } | { kind: 'extra' } | { kind: 'extraDetail'; reservationId: number } | null
+type EntrySheet = { slotId: number; mode: SlotSheetMode } | null
 
 /**
  * 결과 입력. 모임원이 카톡으로 "3번 잡았어요"처럼 알려 온 것을 관리자가 대신 넣는다.
@@ -401,6 +283,7 @@ function AdminEntry({ board }: { board: Board }) {
   const view = useMemo(() => buildBoardView(board, club.members, null), [board, club.members])
   const [onlyOpen, setOnlyOpen] = useState(true)
   const [sheet, setSheet] = useState<EntrySheet>(null)
+  const { copyResult } = useShareCopy(board)
 
   const slots = view.byDate.flatMap((group) => group.slots)
   const openCount = slots.filter(isUnresolved).length
@@ -416,11 +299,11 @@ function AdminEntry({ board }: { board: Board }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board.slots, onlyOpen, club.members])
 
-  const openSlot = sheet?.kind === 'slot' ? slots.find((slot) => slot.id === sheet.slotId) : undefined
-  const openReservation = sheet?.kind === 'extraDetail' ? board.reservations.find((reservation) => reservation.id === sheet.reservationId) : undefined
+  const openSlot = sheet ? slots.find((slot) => slot.id === sheet.slotId) : undefined
 
   return (
     <>
+      <StatusLine board={board} />
       <section className="block" aria-label="결과 입력">
         <p className="hint">카톡으로 받은 결과를 대신 넣어요. {me.name}님이 넣은 것으로 기록에 남아요.</p>
         <div className="chip-row" role="group" aria-label="보기">
@@ -460,7 +343,7 @@ function AdminEntry({ board }: { board: Board }) {
                   slot={slot}
                   bookerId={slot.assigneeMemberId}
                   variant="admin"
-                  onDetail={(mode) => setSheet({ kind: 'slot', slotId: slot.id, mode })}
+                  onDetail={(mode) => setSheet({ slotId: slot.id, mode })}
                 />
               ))}
             </div>
@@ -468,82 +351,37 @@ function AdminEntry({ board }: { board: Board }) {
         )
       })}
 
-      {!onlyOpen && view.unplanned.length > 0 && (
-        <section className="block" aria-label="계획에 없던 예약">
-          <div className="block-head">
-            <h2>계획에 없던 예약</h2>
-            <span className="count">{view.unplanned.length}건</span>
-          </div>
-          <div className="rows">
-            {view.unplanned.map((reservation) => (
-              <button key={reservation.id} type="button" className="row-btn" onClick={() => setSheet({ kind: 'extraDetail', reservationId: reservation.id })}>
-                <span className="row-main">
-                  <b>
-                    {dateLabel(reservation.playDate)} {hoursLabel(reservation.startHour, reservation.endHour)}
-                  </b>
-                  <span>
-                    <strong>{memberName(reservation.bookerMemberId)}</strong> · {reservation.courtNo}번 코트
-                  </span>
-                </span>
-                <span className="badge is-point">계획 외</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
+      <div className="dock">
+        <div className="dock-inner">
+          <button type="button" className="btn is-block" onClick={copyResult}>
+            카톡에 올릴 결과 복사
+          </button>
+        </div>
+      </div>
 
-      <button type="button" className="text-btn" onClick={() => setSheet({ kind: 'extra' })}>
-        + 계획에 없던 예약 넣기
-      </button>
-
-      {sheet?.kind === 'slot' && openSlot && (
+      {sheet && openSlot && (
         <SlotSheet key={`${openSlot.id}-${sheet.mode}`} board={board} slot={openSlot} initialMode={sheet.mode} onClose={() => setSheet(null)} />
-      )}
-      {sheet?.kind === 'extra' && <ExtraReservationSheet board={board} onClose={() => setSheet(null)} />}
-      {sheet?.kind === 'extraDetail' && openReservation && (
-        <ExtraReservationDetailSheet board={board} reservation={openReservation} onClose={() => setSheet(null)} />
       )}
     </>
   )
 }
 
-/** 계획을 고치는 두 가지 방법. 달력이 기본이고, 카톡 공지 글을 통째로 붙여넣는 방법은 그 아래에 둔다. */
-function PlanEditor({ board, onDirtyChange }: { board: Board; onDirtyChange: (dirty: boolean) => void }) {
-  const [mode, setMode] = useState<'calendar' | 'text'>('calendar')
-  const [dirty, setDirty] = useState(false)
-
-  const report = (next: boolean) => {
-    setDirty(next)
-    onDirtyChange(next)
-  }
-
-  if (mode === 'text') {
-    return (
-      <>
-        <button type="button" className="text-btn is-back" onClick={() => setMode('calendar')}>
-          ‹ 달력으로 돌아가기
-        </button>
-        <PlanSection board={board} />
-      </>
-    )
-  }
-
+/** 접어 두는 기록: 사람별 예약 건수와 변경 기록. */
+function RecordFolds({ board }: { board: Board }) {
+  const { club } = useClubContext()
+  const view = useMemo(() => buildBoardView(board, club.members, null), [board, club.members])
   return (
     <>
-      <PlanCalendar board={board} onDirtyChange={report} />
-      <button
-        type="button"
-        className="text-btn"
-        onClick={() => {
-          if (dirty && !window.confirm('저장하지 않은 배정이 있어요. 버리고 넘어갈까요?')) return
-          report(false)
-          setMode('text')
-        }}
-      >
-        카톡 공지 글을 붙여넣어 한 번에 넣기
-      </button>
+      <PeopleFold people={view.people} />
+      <EventsFold roundId={board.round.id} version={board.round.version} />
     </>
   )
+}
+
+/** 배정. 달력에서 정하고, 고칠 것이 없을 때는 아래 버튼으로 계획 공지를 복사한다. */
+function PlanEditor({ board, initialMonth, onDirtyChange }: { board: Board; initialMonth?: YearMonth; onDirtyChange: (dirty: boolean) => void }) {
+  const { copyNotice } = useShareCopy(board)
+  return <PlanCalendar board={board} onDirtyChange={onDirtyChange} initialMonth={initialMonth} idleAction={{ label: '카톡에 올릴 계획 복사', run: copyNotice }} />
 }
 
 function LinkSection() {
@@ -628,66 +466,72 @@ function MembersSection() {
   )
 }
 
-function RoundSection({ board, onSaved }: { board: Board | null; onSaved: (roundId: number) => void }) {
+function RoundSection({ board, onSaved }: { board: Board; onSaved: (roundId: number) => void }) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const { run, pending, error } = useAdminAction()
-  const round = board?.round ?? null
-  const [title, setTitle] = useState(round?.title ?? '')
+  const { round } = board
+  const [title, setTitle] = useState(round.title)
   // 서버는 항상 한국 시간(+09:00)으로 내려주므로 앞 16자가 곧 입력창 값이다.
-  const [opensAt, setOpensAt] = useState(round?.opensAt.slice(0, 16) ?? '')
-  const [bookingUrl, setBookingUrl] = useState(round?.bookingUrl ?? '')
+  const [opensAt, setOpensAt] = useState(round.opensAt.slice(0, 16))
+  const [bookingUrl, setBookingUrl] = useState(round.bookingUrl ?? '')
   const [courtLinks, setCourtLinks] = useState<Record<string, string>>(() =>
-    Object.fromEntries(COURTS.map((court) => [String(court), round?.courtLinks[String(court)] ?? ''])),
+    Object.fromEntries(COURTS.map((court) => [String(court), round.courtLinks[String(court)] ?? ''])),
   )
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
-    const input = { title, opensAt, bookingUrl, courtLinks }
-    const saved = await run(() => (round ? api.updateRound(round.id, input) : api.createRound(input)))
+    const saved = await run(() => api.updateRound(round.id, { title, opensAt, bookingUrl, courtLinks }))
     if (!saved) return
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: keys.club }),
       queryClient.invalidateQueries({ queryKey: keys.board(saved.id) }),
     ])
-    toast(round ? '회차를 고쳤어요.' : '회차를 만들었어요.')
+    toast('저장했어요.')
     onSaved(saved.id)
   }
 
   return (
-    <section className="block" aria-label="회차 정보">
+    <section className="block" aria-label="예약 정보">
       <div className="block-head">
-        <h2>{round ? '회차 정보' : '새 회차'}</h2>
+        <h2>예약 정보</h2>
       </div>
       <form className="stack" onSubmit={(event) => void save(event)}>
         <ErrorBox message={error} />
         <label className="field">
-          <span>이름</span>
-          <input className="input" placeholder="예: 1월 신정교 예약" value={title} onChange={(event) => setTitle(event.target.value)} />
+          <span>예약 사이트 주소</span>
+          <input className="input" type="url" inputMode="url" placeholder="https://" value={bookingUrl} onChange={(event) => setBookingUrl(event.target.value)} />
         </label>
+        <p className="hint">넣어 두면 모임원 화면 아래에 "예약 사이트 열기" 버튼이 생겨요.</p>
         <label className="field">
           <span>예약이 열리는 일시</span>
           <input className="input" type="datetime-local" value={opensAt} onChange={(event) => setOpensAt(event.target.value)} />
         </label>
-        <label className="field">
-          <span>예약 사이트 주소</span>
-          <input className="input" type="url" inputMode="url" placeholder="https://" value={bookingUrl} onChange={(event) => setBookingUrl(event.target.value)} />
-        </label>
-        {COURTS.map((court) => (
-          <label key={court} className="field">
-            <span>{court}번 코트 예약 페이지 주소 (없으면 비워 두세요)</span>
-            <input
-              className="input"
-              type="url"
-              inputMode="url"
-              placeholder="https://"
-              value={courtLinks[String(court)] ?? ''}
-              onChange={(event) => setCourtLinks({ ...courtLinks, [String(court)]: event.target.value })}
-            />
-          </label>
-        ))}
+        <p className="hint">앞날로 넣으면 모임원 화면에 남은 시간이 보여요.</p>
+        <details className="menu-fold">
+          <summary>이름과 코트별 주소</summary>
+          <div className="stack">
+            <label className="field">
+              <span>이름</span>
+              <input className="input" value={title} onChange={(event) => setTitle(event.target.value)} />
+            </label>
+            {COURTS.map((court) => (
+              <label key={court} className="field">
+                <span>{court}번 코트 예약 페이지 주소 (없으면 비워 두세요)</span>
+                <input
+                  className="input"
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://"
+                  value={courtLinks[String(court)] ?? ''}
+                  onChange={(event) => setCourtLinks({ ...courtLinks, [String(court)]: event.target.value })}
+                />
+              </label>
+            ))}
+          </div>
+        </details>
         <button type="submit" className="btn is-block" disabled={pending || title.trim() === '' || opensAt === ''}>
-          {round ? '회차 정보 저장' : '회차 만들기'}
+          저장
         </button>
       </form>
     </section>
@@ -761,11 +605,7 @@ function PlanSection({ board }: { board: Board }) {
   const canSave = preview !== null && preview.errors.length === 0 && unknownNames.length === 0
 
   return (
-    <section className="block" aria-label="계획">
-      <div className="block-head">
-        <h2>공지 글로 넣기</h2>
-        <span className="count">저장된 {board.slots.length}건</span>
-      </div>
+    <section className="block" aria-label="공지 글로 넣기">
       <div className="stack">
         <p className="hint">
           카톡 공지에 쓰던 형식 그대로 붙여넣으면 돼요. 번호가 같은 줄은 고쳐지고, 여기 없는 번호는 지워져요. 이미 등록된 예약은 지워지지 않아요.

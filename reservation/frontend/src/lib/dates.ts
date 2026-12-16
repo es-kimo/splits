@@ -70,6 +70,14 @@ export function kstToday(epochMs: number): string {
   return toIsoDate({ year: kst.getUTCFullYear(), month: kst.getUTCMonth() + 1, day: kst.getUTCDate() })
 }
 
+/** 한국 시간 기준 'YYYY-MM-DDTHH:mm'. 회차의 예약 시작 시각으로 서버에 보내는 모양이다. */
+export function kstLocalInput(epochMs: number): string {
+  const kst = new Date(epochMs + 9 * 60 * 60 * 1000)
+  const hh = String(kst.getUTCHours()).padStart(2, '0')
+  const mm = String(kst.getUTCMinutes()).padStart(2, '0')
+  return `${kstToday(epochMs)}T${hh}:${mm}`
+}
+
 /** 서버가 준 시각(오프셋 포함)을 한국 시간 "11/25 10:12"로. */
 export function kstTimeLabel(epochMs: number): string {
   const kst = new Date(epochMs + 9 * 60 * 60 * 1000)

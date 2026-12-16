@@ -48,6 +48,13 @@ describe('defaultMonth', () => {
     expect(defaultMonth([], '2026-12-25T10:00:00+09:00')).toEqual({ year: 2027, month: 1 })
   })
 
+  it('계획이 없고 회차 이름에 달이 있으면 그 달을 보여준다', () => {
+    expect(defaultMonth([], '2026-11-25T10:00:00+09:00', '12월 예약')).toEqual({ year: 2026, month: 12 })
+    expect(defaultMonth([], '2026-11-25T10:00:00+09:00', '1월 예약')).toEqual({ year: 2027, month: 1 })
+    expect(defaultMonth([], '2026-11-25T10:00:00+09:00', '11월 예약')).toEqual({ year: 2026, month: 11 })
+    expect(defaultMonth([], '2026-11-25T10:00:00+09:00', '겨울 예약')).toEqual({ year: 2026, month: 12 })
+  })
+
   it('계획이 있으면 가장 이른 날짜의 달을 보여준다', () => {
     const items = [item(1, '2027-01-03', 10), item(2, '2026-12-05', 16)]
 

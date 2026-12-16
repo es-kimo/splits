@@ -10,7 +10,7 @@ import { useClubContext, useMe } from './ClubGate'
 import { Sheet } from './Sheet'
 import { useToast } from './Toast'
 
-export type SlotSheetMode = 'menu' | 'secure' | 'fail'
+export type SlotSheetMode = 'menu' | 'secure'
 
 interface SlotSheetProps {
   board: Board
@@ -61,7 +61,7 @@ function BookerPicker({ value, members, onChange }: { value: number; members: Me
   )
 }
 
-/** 슬롯 하나를 눌렀을 때 뜨는 창. 예약 보고, 실패 보고, 담당 넘겨받기, 취소 표시를 여기서 한다. */
+/** 슬롯 하나를 눌렀을 때 뜨는 창. 예약 보고, 놓침 표시, 담당 넘겨받기, 취소 표시를 여기서 한다. */
 export function SlotSheet({ board, slot, initialMode = 'menu', onClose }: SlotSheetProps) {
   const { club, memberName } = useClubContext()
   const me = useMe()
@@ -134,29 +134,6 @@ export function SlotSheet({ board, slot, initialMode = 'menu', onClose }: SlotSh
             뒤로
           </button>
         </>
-      ) : mode === 'fail' ? (
-        <>
-          <p className="lead">어떤 상황인지 알려 주세요.</p>
-          <button
-            type="button"
-            className="btn is-block"
-            disabled={pending}
-            onClick={() => void finish(() => api.reportFail(roundId, slot.id, 'CLOSED'), '마감으로 표시했어요.')}
-          >
-            이미 마감됐어요
-          </button>
-          <button
-            type="button"
-            className="btn is-ghost is-block"
-            disabled={pending}
-            onClick={() => void finish(() => api.reportFail(roundId, slot.id, 'NEED_HELP'), '도움 필요로 올렸어요.')}
-          >
-            아직 열려 있는데 제가 못 해요
-          </button>
-          <button type="button" className="btn is-ghost is-block" disabled={pending} onClick={() => setMode('menu')}>
-            뒤로
-          </button>
-        </>
       ) : (
         <>
           {link && (
@@ -167,7 +144,12 @@ export function SlotSheet({ board, slot, initialMode = 'menu', onClose }: SlotSh
           <button type="button" className="btn is-point is-block" disabled={pending} onClick={() => setMode('secure')}>
             예약했어요
           </button>
-          <button type="button" className="btn is-ghost is-block" disabled={pending} onClick={() => setMode('fail')}>
+          <button
+            type="button"
+            className="btn is-ghost is-block"
+            disabled={pending}
+            onClick={() => void finish(() => api.reportFail(roundId, slot.id, 'CLOSED'), '놓침으로 넣었어요.')}
+          >
             못 잡았어요
           </button>
           {slot.assigneeMemberId !== me.id && (

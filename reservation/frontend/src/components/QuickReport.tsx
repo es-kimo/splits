@@ -23,8 +23,8 @@ interface QuickReportProps {
   /** 누구 이름으로 예약한 것으로 넣을지. 정해지지 않았으면 창을 열어 고르게 한다. */
   bookerId: number | null
   /**
-   * mine: 모임원이 자기 것을 답할 때. 버튼이 크고, 못 잡았을 때는 사정을 묻는다.
-   * admin: 관리자가 대신 넣을 때. 한 줄에 담고, "놓침"은 바로 반영한다.
+   * mine: 모임원이 자기 것을 답할 때. 한 건이 판 하나이고 버튼이 크다.
+   * admin: 관리자가 대신 넣을 때. 여러 건을 훑도록 한 줄에 담는다.
    */
   variant: 'mine' | 'admin'
   /** 자세히 보거나 고칠 때 여는 창. */
@@ -72,10 +72,6 @@ export function QuickReport({ board, slot, bookerId, variant, onDetail }: QuickR
   }
 
   const onFail = async () => {
-    if (variant === 'mine') {
-      onDetail('fail')
-      return
-    }
     if (await run(() => api.reportFail(board.round.id, slot.id, 'CLOSED'))) toast(`${when}을 놓침으로 넣었어요.`)
   }
 

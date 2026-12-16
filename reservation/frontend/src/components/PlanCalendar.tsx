@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
-import { copyText } from '../lib/clipboard'
 import { COURTS, SLOT_HOURS, START_HOURS } from '../lib/config'
 import { courtPrefLabel, dateLabel, hoursLabel } from '../lib/dates'
 import {
@@ -11,11 +10,10 @@ import {
   defaultMonth,
   isInMonth,
   nextSlotNo,
-  renumberByWhen,
   shortName,
   sortByWhen,
+  type YearMonth,
 } from '../lib/planDraft'
-import { formatPlan } from '../lib/planParser'
 import { keys } from '../lib/queries'
 import type { Board, Member, PlanItem, SlotState } from '../lib/types'
 import { ErrorBox, useAdminAction } from './adminAction'
@@ -44,13 +42,17 @@ interface PlanCalendarProps {
   board: Board
   /** 저장하지 않은 변경이 있는지 바깥에 알린다. */
   onDirtyChange?: (dirty: boolean) => void
+  /** 계획이 아직 없을 때 먼저 보여줄 달. */
+  initialMonth?: YearMonth
+  /** 고칠 것이 없을 때 아래 고정 버튼으로 내놓을 다음 할 일. */
+  idleAction?: { label: string; run: () => void }
 }
 
 /**
  * 달력에서 날짜와 시간을 눌러 계획을 만들고 담당을 정한다.
  * 고친 내용은 초안으로만 들고 있다가 "저장"을 누를 때 한 번에 보낸다.
  */
-export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
+export function PlanCalendar({ board, onDirtyChange, initialMonth, idleAction }: PlanCalendarProps) {
   const { club, memberName } = useClubContext()
   const queryClient = useQueryClient()
   const toast = useToast()
@@ -77,7 +79,7 @@ export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
 
-  const [month, setMonth] = useState(() => defaultMonth(saved, board.round.opensAt))
+  const [month, setMonth] = useState(() => (saved.length === 0 && initialMonth ? initialMonth : defaultMonth(saved, board.round.opensAt, board.round.title)))
   const [selectedDate, setSelectedDate] = useState<string | null>(() => sortByWhen(saved)[0]?.playDate ?? null)
   const [editing, setEditing] = useState<Editing | null>(null)
 
@@ -135,20 +137,13 @@ export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
     toast(`계획 ${draft.length}건을 저장했어요.`)
   }
 
-  const renumber = () => {
-    const hasProgress = board.slots.some((slot) => slot.state !== 'PLANNED')
-    const message = hasProgress
-      ? '번호를 날짜 순으로 다시 매길까요?\n이미 올린 공지와 번호가 달라지고, "못 잡았어요" 표시는 지워져요.'
-      : '번호를 날짜 순으로 다시 매길까요?\n이미 올린 공지가 있으면 번호가 달라져요.'
-    if (window.confirm(message)) update(renumberByWhen)
-  }
-
-  const copyPlan = async () => {
-    const text = formatPlan(
-      saved.map((item) => ({ ...item, assigneeName: item.assigneeMemberId === null ? null : memberName(item.assigneeMemberId) })),
-    )
-    const ok = await copyText(text)
-    toast(ok ? '계획 글을 복사했어요. 카톡방에 붙여넣으세요.' : '복사하지 못했어요.', ok ? 'info' : 'error')
+  const addMember = async (): Promise<number | undefined> => {
+    const name = window.prompt('추가할 이름을 적어 주세요.')?.trim()
+    if (!name) return undefined
+    const member = await run(() => api.addMember(name))
+    if (!member) return undefined
+    await queryClient.invalidateQueries({ queryKey: keys.club })
+    return member.id
   }
 
   const editingItem = editing?.kind === 'edit' ? (items.find((item) => item.slotNo === editing.slotNo) ?? null) : null
@@ -162,7 +157,7 @@ export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
         </span>
       </div>
       <div className="stack">
-        <p className="hint">날짜를 누르고 시간 옆 "추가"로 계획을 만들어요. "저장"을 눌러야 현황판에 반영돼요.</p>
+        <p className="hint">날짜를 누르고 "추가"로 계획을 만들어요.</p>
 
         <MonthCalendar month={month} onMonthChange={setMonth} selectedDate={selectedDate} onSelect={setSelectedDate} pillsOf={pillsOf} />
         <CalendarLegend
@@ -170,7 +165,6 @@ export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
             { label: '배정', tone: '' },
             { label: '담당 없음', tone: 'is-open' },
             { label: '확보', tone: 'is-secured' },
-            { label: '도움 필요', tone: 'is-help' },
             { label: '놓침', tone: 'is-closed' },
           ]}
         />
@@ -198,15 +192,6 @@ export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
             담당 없는 {unassigned}건 골고루 나누기
           </button>
         )}
-        <div className="btn-pair">
-          <button type="button" className="btn is-ghost" disabled={items.length === 0} onClick={renumber}>
-            번호 날짜순 정리
-          </button>
-          <button type="button" className="btn is-ghost" disabled={dirty || saved.length === 0} onClick={() => void copyPlan()}>
-            계획 글 복사
-          </button>
-        </div>
-        {dirty && <p className="hint">계획 글은 저장한 뒤에 복사할 수 있어요.</p>}
       </div>
 
       {dirty && (
@@ -222,6 +207,16 @@ export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
         </div>
       )}
 
+      {!dirty && idleAction && saved.length > 0 && (
+        <div className="dock">
+          <div className="dock-inner">
+            <button type="button" className="btn is-point is-block" onClick={idleAction.run}>
+              {idleAction.label}
+            </button>
+          </div>
+        </div>
+      )}
+
       {editing?.kind === 'new' && (
         <AssignSheet
           title={`${dateLabel(editing.playDate)} ${hoursLabel(editing.startHour, editing.startHour + SLOT_HOURS)}`}
@@ -229,6 +224,8 @@ export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
           playDate={editing.playDate}
           items={items}
           members={activeMembers}
+          error={error}
+          onAddMember={addMember}
           initialCourt={null}
           currentAssignee={undefined}
           onPick={(assigneeMemberId, courtPref) => {
@@ -257,6 +254,8 @@ export function PlanCalendar({ board, onDirtyChange }: PlanCalendarProps) {
           items={items}
           excludeSlotNo={editingItem.slotNo}
           members={activeMembers}
+          error={error}
+          onAddMember={addMember}
           initialCourt={editingItem.courtPref}
           currentAssignee={editingItem.assigneeMemberId}
           secured={stateOf(editingItem) === 'SECURED'}
@@ -410,6 +409,9 @@ interface AssignSheetProps {
   /** undefined면 새로 만드는 중이다. */
   currentAssignee: number | null | undefined
   secured?: boolean
+  /** 이름을 새로 넣고 그 사람의 번호를 돌려준다. 그만두거나 실패하면 undefined. */
+  onAddMember: () => Promise<number | undefined>
+  error?: string | null
   onCourtChange?: (courtPref: number | null) => void
   onPick: (assigneeMemberId: number | null, courtPref: number | null) => void
   onDelete?: () => void
@@ -426,6 +428,8 @@ function AssignSheet({
   initialCourt,
   currentAssignee,
   secured = false,
+  onAddMember,
+  error = null,
   onCourtChange,
   onPick,
   onDelete,
@@ -466,9 +470,7 @@ function AssignSheet({
 
       <div className="field">
         <span>{isNew ? '맡을 사람 (누르면 바로 들어가요)' : '담당 바꾸기 (누르면 바로 바뀌어요)'}</span>
-        {members.length === 0 ? (
-          <div className="note-box">모임원이 없어요. 위쪽 "모임원"에서 먼저 추가해 주세요.</div>
-        ) : (
+        {members.length > 0 && (
           <div className="pick-grid">
             {members.map((member) => {
               const total = counts.get(member.id)?.total ?? 0
@@ -490,6 +492,22 @@ function AssignSheet({
               )
             })}
           </div>
+        )}
+        <button
+          type="button"
+          className="text-btn"
+          onClick={() => {
+            void onAddMember().then((memberId) => {
+              if (memberId !== undefined) onPick(memberId, courtPref)
+            })
+          }}
+        >
+          + 새 이름 추가
+        </button>
+        {error && (
+          <p className="quick-error" role="alert">
+            {error}
+          </p>
         )}
       </div>
 

@@ -34,15 +34,20 @@ export function isInMonth(iso: string, { year, month }: YearMonth): boolean {
 
 /**
  * 달력을 처음 열 때 보여줄 달.
- * 계획이 있으면 가장 이른 날짜의 달, 없으면 예약이 열리는 달의 다음 달(11월에 12월분을 예약한다).
+ *  1. 계획이 있으면 가장 이른 날짜의 달.
+ *  2. 없으면 회차 이름에 적힌 달("1월 예약" → 1월). 예약이 열리는 달보다 앞선 숫자면 다음 해로 본다.
+ *  3. 이름에 달이 없으면 예약이 열리는 달의 다음 달(11월에 12월분을 예약한다).
  */
-export function defaultMonth(items: PlanItem[], opensAt: string): YearMonth {
+export function defaultMonth(items: PlanItem[], opensAt: string, title = ''): YearMonth {
   if (items.length > 0) {
     const earliest = items.map((item) => item.playDate).sort()[0]
     const { year, month } = parseDate(earliest)
     return { year, month }
   }
   const [year, month] = opensAt.split('-').map(Number)
+  const named = /(\d{1,2})\s*월/.exec(title)
+  const namedMonth = named ? Number(named[1]) : 0
+  if (namedMonth >= 1 && namedMonth <= 12) return { year: namedMonth >= month ? year : year + 1, month: namedMonth }
   return shiftMonth({ year, month }, 1)
 }
 

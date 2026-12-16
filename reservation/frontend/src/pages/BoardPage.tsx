@@ -2,21 +2,17 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BookingLink } from '../components/BookingLink'
 import { useClubContext, useMe } from '../components/ClubGate'
-import { EventsFold, PeopleFold } from '../components/Folds'
 import { CalendarLegend, MonthCalendar, type CalendarPill } from '../components/MonthCalendar'
 import { QuickReport } from '../components/QuickReport'
 import { Sheet } from '../components/Sheet'
 import { StatusLine } from '../components/StatusLine'
-import { ExtraReservationDetailSheet, ExtraReservationSheet, SlotSheet, type SlotSheetMode } from '../components/SlotSheet'
-import { useToast } from '../components/Toast'
+import { ExtraReservationDetailSheet, SlotSheet, type SlotSheetMode } from '../components/SlotSheet'
 import { errorMessage, serverNow } from '../lib/api'
 import { buildBoardView, type BoardView, type SlotView } from '../lib/boardView'
-import { copyText } from '../lib/clipboard'
 import { courtPrefLabel, dateLabel, hoursLabel, kstToday } from '../lib/dates'
 import { defaultMonth, focusDate, isInMonth, monthOf, shortName } from '../lib/planDraft'
 import { useBoard } from '../lib/queries'
 import { session } from '../lib/session'
-import { buildShareText } from '../lib/shareText'
 import type { Board, Reservation, SlotState } from '../lib/types'
 
 const STATE_BADGE: Record<SlotState, { text: string; className: string }> = {
@@ -28,17 +24,13 @@ const STATE_BADGE: Record<SlotState, { text: string; className: string }> = {
 
 type Tab = 'mine' | 'all'
 
-type OpenSheet =
-  | { kind: 'slot'; slotId: number; mode: SlotSheetMode }
-  | { kind: 'extra'; date: string | null }
-  | { kind: 'extraDetail'; reservationId: number }
-  | null
+type OpenSheet = { kind: 'slot'; slotId: number; mode: SlotSheetMode } | { kind: 'extraDetail'; reservationId: number } | null
 
 /**
  * 모임원이 보는 현황판. 화면은 두 가지 일만 한다.
  *  - 내 할 일: 내가 잡을 시간을 한꺼번에 보여주고, 잡고 돌아와서 그 자리에서 답한다.
  *  - 전체 현황: 달력으로 모임 전체를 본다.
- * 그 밖의 것(회차 바꾸기, 건수, 기록, 관리자 화면)은 "더보기"에 둔다.
+ * 그 밖의 것(이름 다시 고르기, 관리자 화면)은 "더보기"에 둔다.
  */
 export function BoardPage() {
   const { club } = useClubContext()
@@ -98,7 +90,7 @@ export function BoardPage() {
       )}
 
       {moreOpen && !query.data && (
-        <MoreSheet board={null} view={null} activeRoundId={activeRoundId} onRound={setRoundId} onClose={() => setMoreOpen(false)} />
+        <MoreSheet activeRoundId={activeRoundId} onRound={setRoundId} onClose={() => setMoreOpen(false)} />
       )}
     </>
   )
@@ -114,25 +106,18 @@ interface BoardContentProps {
 }
 
 function BoardContent({ board, stale, moreOpen, onCloseMore, activeRoundId, onRound }: BoardContentProps) {
-  const { club, memberName } = useClubContext()
+  const { club } = useClubContext()
   const me = useMe()
-  const toast = useToast()
   const view = useMemo(() => buildBoardView(board, club.members, me.id), [board, club.members, me.id])
   const [sheet, setSheet] = useState<OpenSheet>(null)
-  // 맡은 일이나 도울 일이 있는 사람은 그것부터, 없는 사람은 전체 현황부터 본다.
-  const [tab, setTab] = useState<Tab>(() => (view.mine.length + view.needHelp.length + view.mineDone.length > 0 ? 'mine' : 'all'))
+  // 맡은 시간이 있는 사람은 그것부터, 없는 사람은 전체 현황부터 본다.
+  const [tab, setTab] = useState<Tab>(() => (view.mine.length + view.mineDone.length > 0 ? 'mine' : 'all'))
 
   const allSlots = view.byDate.flatMap((group) => group.slots)
   const openSlot = sheet?.kind === 'slot' ? allSlots.find((slot) => slot.id === sheet.slotId) : undefined
   const openReservation =
     sheet?.kind === 'extraDetail' ? board.reservations.find((reservation) => reservation.id === sheet.reservationId) : undefined
   const openSlotSheet = (slotId: number, mode: SlotSheetMode) => setSheet({ kind: 'slot', slotId, mode })
-
-  const share = async () => {
-    const text = buildShareText({ board, memberName, link: window.location.origin, nowMs: serverNow() })
-    if (await copyText(text)) toast('복사했어요. 카톡방에 붙여넣어 주세요.')
-    else toast('복사하지 못했어요. 다시 눌러 주세요.', 'error')
-  }
 
   return (
     <>
@@ -166,7 +151,6 @@ function BoardContent({ board, stale, moreOpen, onCloseMore, activeRoundId, onRo
             view={view}
             onOpenSlot={(slotId) => openSlotSheet(slotId, 'menu')}
             onOpenExtra={(reservationId) => setSheet({ kind: 'extraDetail', reservationId })}
-            onAddExtra={(date) => setSheet({ kind: 'extra', date })}
           />
         )}
       </main>
@@ -185,27 +169,10 @@ function BoardContent({ board, stale, moreOpen, onCloseMore, activeRoundId, onRo
       {sheet?.kind === 'slot' && openSlot && (
         <SlotSheet key={`${openSlot.id}-${sheet.mode}`} board={board} slot={openSlot} initialMode={sheet.mode} onClose={() => setSheet(null)} />
       )}
-      {sheet?.kind === 'extra' && <ExtraReservationSheet board={board} initialDate={sheet.date} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'extraDetail' && openReservation && (
         <ExtraReservationDetailSheet board={board} reservation={openReservation} onClose={() => setSheet(null)} />
       )}
-      {moreOpen && (
-        <MoreSheet
-          board={board}
-          view={view}
-          activeRoundId={activeRoundId}
-          onRound={onRound}
-          onShare={() => {
-            onCloseMore()
-            void share()
-          }}
-          onExtra={() => {
-            onCloseMore()
-            setSheet({ kind: 'extra', date: null })
-          }}
-          onClose={onCloseMore}
-        />
-      )}
+      {moreOpen && <MoreSheet activeRoundId={activeRoundId} onRound={onRound} onClose={onCloseMore} />}
     </>
   )
 }
@@ -244,40 +211,11 @@ function MineTab({ board, view, onOpen, onShowAll }: MineTabProps) {
       ) : (
         <div className="empty">
           <h1 className="big-title">이번에 맡은 시간이 없어요</h1>
-          <p className="lead">{view.needHelp.length > 0 ? '아래에 도움이 필요한 시간이 있어요.' : '다른 분들 상황은 전체 현황에서 볼 수 있어요.'}</p>
-          {view.needHelp.length === 0 && (
-            <button type="button" className="btn is-ghost" onClick={onShowAll}>
-              전체 현황 보기
-            </button>
-          )}
+          <p className="lead">다른 분들 상황은 전체 현황에서 볼 수 있어요.</p>
+          <button type="button" className="btn is-ghost" onClick={onShowAll}>
+            전체 현황 보기
+          </button>
         </div>
-      )}
-
-      {view.needHelp.length > 0 && (
-        <section className="block" aria-label="도움 필요">
-          <div className="block-head">
-            <h2>도와주세요</h2>
-            <span className="count">{view.needHelp.length}건</span>
-          </div>
-          <p className="hint">맡은 분이 못 잡는 시간이에요. 여유가 있으면 대신 잡아 주세요.</p>
-          <div className="rows">
-            {view.needHelp.map((slot) => (
-              <div key={slot.id} className="row-split">
-                <button type="button" className="row-btn" onClick={() => onOpen(slot.id, 'menu')}>
-                  <span className="row-main">
-                    <b>
-                      {dateLabel(slot.playDate)} {hoursLabel(slot.startHour, slot.endHour)}
-                    </b>
-                    <span>{courtPrefLabel(slot.courtPref)}</span>
-                  </span>
-                </button>
-                <button type="button" className="btn is-small is-point" onClick={() => onOpen(slot.id, 'secure')}>
-                  제가 잡았어요
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
       )}
     </>
   )
@@ -288,10 +226,9 @@ interface AllTabProps {
   view: BoardView
   onOpenSlot: (slotId: number) => void
   onOpenExtra: (reservationId: number) => void
-  onAddExtra: (date: string | null) => void
 }
 
-function AllTab({ board, view, onOpenSlot, onOpenExtra, onAddExtra }: AllTabProps) {
+function AllTab({ board, view, onOpenSlot, onOpenExtra }: AllTabProps) {
   const { memberName } = useClubContext()
 
   const dates = useMemo(
@@ -299,7 +236,7 @@ function AllTab({ board, view, onOpenSlot, onOpenExtra, onAddExtra }: AllTabProp
     [view.byDate, view.unplanned],
   )
   const [selectedDate, setSelectedDate] = useState<string | null>(() => focusDate(dates, kstToday(serverNow())))
-  const [month, setMonth] = useState(() => (selectedDate ? monthOf(selectedDate) : defaultMonth([], board.round.opensAt)))
+  const [month, setMonth] = useState(() => (selectedDate ? monthOf(selectedDate) : defaultMonth([], board.round.opensAt, board.round.title)))
 
   const slotsOf = (date: string) => view.byDate.find((group) => group.playDate === date)?.slots ?? []
   const extrasOf = (date: string) => view.unplanned.filter((reservation) => reservation.playDate === date)
@@ -343,9 +280,7 @@ function AllTab({ board, view, onOpenSlot, onOpenExtra, onAddExtra }: AllTabProp
         items={[
           { label: '대기', tone: '' },
           { label: '확보', tone: 'is-secured' },
-          { label: '도움 필요', tone: 'is-help' },
           { label: '놓침', tone: 'is-closed' },
-          { label: '계획 외', tone: 'is-extra' },
         ]}
       />
 
@@ -367,9 +302,6 @@ function AllTab({ board, view, onOpenSlot, onOpenExtra, onAddExtra }: AllTabProp
               ))}
             </div>
           )}
-          <button type="button" className="text-btn" onClick={() => onAddExtra(selectedDate)}>
-            + 이 날 다른 시간을 잡았어요
-          </button>
         </section>
       ) : (
         <p className="hint">날짜를 누르면 그날 예약이 아래에 보여요.</p>
@@ -428,17 +360,13 @@ function ExtraRow({ reservation, onOpen }: { reservation: Reservation; onOpen: (
 }
 
 interface MoreSheetProps {
-  board: Board | null
-  view: BoardView | null
   activeRoundId: number | null
   onRound: (roundId: number) => void
-  onShare?: () => void
-  onExtra?: () => void
   onClose: () => void
 }
 
 /** 자주 쓰지 않는 것들을 모아 둔 창. */
-function MoreSheet({ board, view, activeRoundId, onRound, onShare, onExtra, onClose }: MoreSheetProps) {
+function MoreSheet({ activeRoundId, onRound, onClose }: MoreSheetProps) {
   const { club } = useClubContext()
   const me = useMe()
 
@@ -465,18 +393,6 @@ function MoreSheet({ board, view, activeRoundId, onRound, onShare, onExtra, onCl
       )}
 
       <div className="menu">
-        {onExtra && (
-          <button type="button" className="menu-item" onClick={onExtra}>
-            계획에 없던 예약 넣기
-          </button>
-        )}
-        {onShare && (
-          <button type="button" className="menu-item" onClick={onShare}>
-            카톡에 올릴 결과 복사
-          </button>
-        )}
-        {view && <PeopleFold people={view.people} />}
-        {board && <EventsFold roundId={board.round.id} version={board.round.version} />}
         <button
           type="button"
           className="menu-item"
