@@ -1,4 +1,4 @@
-import { Button, Field, Input, PasswordField, Separator, Textarea } from '@es-kimo/design-system'
+import { Button, Field, Input, PasswordField, Separator, Switch, Textarea } from '@es-kimo/design-system'
 import { ChevronRightIcon, CopyIcon } from '@es-kimo/design-system/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
@@ -8,33 +8,45 @@ import { Head, Notice } from '../../components/Screen'
 import { PcHead, Shell } from '../../components/Shell'
 import { FormSheet } from '../../components/Sheets'
 import { useToast } from '../../components/Toasts'
-import { api, errorMessage, type SettingsInput } from '../../lib/api'
+import { reenterAsTreasurer } from '../../components/TreasurerOnly'
+import { api, errorMessage, serverNow, type SettingsInput } from '../../lib/api'
 import { copyText } from '../../lib/clipboard'
-import { keys } from '../../lib/queries'
+import { isDate, todayInKst } from '../../lib/dates'
+import { PIN_PATTERN, parseWon, won } from '../../lib/money'
+import { keys, useMoneyRefresh } from '../../lib/queries'
 import { session, useSession } from '../../lib/session'
 import { useWide } from '../../lib/viewport'
 
-type Editing = 'name' | 'notice' | 'account' | 'pin' | null
+type Editing = 'name' | 'notice' | 'account' | 'pin' | 'price' | 'annualFee' | 'treasurerPin' | null
 
-const PIN_PATTERN = /^\d{4,8}$/
+const amountField = (value: unknown) => (parseWon(String(value ?? '')) === null ? '금액을 숫자로 적어 주세요.' : null)
 
-/** 클럽 설정. 줄을 누르면 그 값만 고치는 시트가 열리고, 고치면 바로 저장된다. */
+/**
+ * 클럽 설정. 줄을 누르면 그 값만 고치는 시트가 열리고, 고치면 바로 저장된다.
+ * 요금과 총무 PIN은 총무만 바꾸고, 임원에게는 읽는 줄로 보인다.
+ */
 export function SettingsPage() {
   const queryClient = useQueryClient()
   const toast = useToast()
-  const { clubToken } = useSession()
+  const { clubToken, adminRole } = useSession()
+  const treasurer = adminRole === 'TREASURER'
+  const refreshMoney = useMoneyRefresh()
   const [editing, setEditing] = useState<Editing>(null)
   const wide = useWide()
   const settings = useQuery({ queryKey: keys.settings, queryFn: api.getSettings, retry: false })
 
   const save = useMutation({
-    mutationFn: (input: SettingsInput & { done: string }) => {
-      const { done: _done, ...patch } = input
+    mutationFn: (input: SettingsInput & { done: string; money?: boolean }) => {
+      const { done: _done, money: _money, ...patch } = input
       return api.updateSettings(patch)
     },
     onSuccess: (saved, input) => {
       queryClient.setQueryData(keys.settings, saved)
       void queryClient.invalidateQueries({ queryKey: keys.club })
+      // 요금이나 연회비가 바뀌면 매겨진 금액이 달라진다. 총무 PIN이 생기면 권한도 다시 묻는다.
+      if (input.money) refreshMoney()
+      void queryClient.invalidateQueries({ queryKey: keys.adminMe })
+      void queryClient.invalidateQueries({ queryKey: keys.today })
       setEditing(null)
       toast(input.done)
     },
@@ -85,6 +97,57 @@ export function SettingsPage() {
       <Row label="계좌" value={data ? (data.account ?? '적지 않았어요') : undefined} onClick={() => openSheet('account')} />
     </>
   )
+  const today = todayInKst(serverNow())
+  const feeRows = (
+    <>
+      <Row
+        label="대관료"
+        value={data ? `정회원 ${won(data.memberPrice)} · 비회원 ${won(data.guestPrice)}` : undefined}
+        onClick={treasurer ? () => openSheet('price') : undefined}
+      />
+      <Row
+        label="연회비"
+        value={data ? won(data.annualFee) : undefined}
+        onClick={treasurer ? () => openSheet('annualFee') : undefined}
+      />
+      <div className="screen-row" data-setting>
+        <div className="screen-row-main">
+          <div className="screen-row-label" id="lapse-policy">
+            기간이 지나도 정회원가로
+          </div>
+          <div className="screen-row-meta">
+            {data?.lapsePolicy === 'GUEST'
+              ? '정회원 기간이 끝난 다음 날부터 비회원가로 매겨요.'
+              : '정회원 기간이 지나도 총무가 끝내기 전까지는 정회원가로 매겨요.'}
+          </div>
+        </div>
+        <Switch.Root
+          aria-labelledby="lapse-policy"
+          checked={data ? data.lapsePolicy === 'KEEP' : true}
+          disabled={!data || !treasurer || save.isPending}
+          onCheckedChange={(keep) =>
+            save.mutate({
+              lapsePolicy: keep ? 'KEEP' : 'GUEST',
+              money: true,
+              done: keep ? '기간이 지나도 정회원가로 매겨요.' : '기간이 지나면 비회원가로 매겨요.',
+            })
+          }
+        >
+          <Switch.Thumb />
+        </Switch.Root>
+      </div>
+      {!treasurer && (
+        <div className="screen-row" data-setting>
+          <div className="screen-row-main">
+            <div className="screen-row-meta">요금과 총무 PIN은 총무 PIN으로 들어와야 바꿀 수 있어요.</div>
+          </div>
+          <Button.Root variant="soft" tone="neutral" size="sm" onClick={reenterAsTreasurer}>
+            총무 PIN으로 다시 들어가기
+          </Button.Root>
+        </div>
+      )}
+    </>
+  )
   const entryRows = (
     <>
       <button type="button" className="screen-row pc-row-button" data-setting onClick={() => void copyLink()}>
@@ -95,6 +158,17 @@ export function SettingsPage() {
         <CopyIcon className="screen-chevron" />
       </button>
       <Row label="임원 PIN 바꾸기" onClick={() => openSheet('pin')} />
+      <Row
+        label={data?.treasurerPinSet ? '총무 PIN 바꾸기' : '총무 PIN 정하기'}
+        value={
+          data
+            ? data.treasurerPinSet
+              ? '통장과 요금은 총무 PIN으로 들어온 사람만 바꿔요.'
+              : '아직 없어요. 정하기 전에는 임원 PIN으로 들어온 모두가 통장과 요금을 바꿀 수 있어요.'
+            : undefined
+        }
+        onClick={treasurer ? () => openSheet('treasurerPin') : undefined}
+      />
     </>
   )
   const links = (
@@ -103,7 +177,7 @@ export function SettingsPage() {
         참석자 화면으로
       </Link>
       <Separator.Root orientation="vertical" />
-      <button type="button" className="screen-link screen-link-action" onClick={() => session.setAdminToken(null)}>
+      <button type="button" className="screen-link screen-link-action" onClick={() => session.setAdmin(null)}>
         임원 로그아웃
       </button>
     </div>
@@ -180,6 +254,91 @@ export function SettingsPage() {
           </Field.Root>
         </FormSheet>
       )}
+      {editing === 'price' && (
+        <FormSheet
+          {...sheet}
+          title="대관료"
+          description="한 번 올 때 한 사람이 내는 금액이에요. 같이 온 사람은 한 명마다 비회원가예요."
+          submitLabel="바꾸기"
+          onSubmit={(values) =>
+            save.mutate({
+              memberPrice: parseWon(values.memberPrice) ?? undefined,
+              guestPrice: parseWon(values.guestPrice) ?? undefined,
+              priceFrom: values.priceFrom || undefined,
+              money: true,
+              done: '대관료를 바꿨어요.',
+            })
+          }
+        >
+          <Field.Root name="memberPrice" validate={amountField}>
+            <Field.Label>정회원가</Field.Label>
+            <Input.Root defaultValue={String(data?.memberPrice ?? '')} inputMode="numeric" autoComplete="off" />
+            <Field.Error />
+          </Field.Root>
+          <Field.Root name="guestPrice" validate={amountField}>
+            <Field.Label>비회원가</Field.Label>
+            <Input.Root defaultValue={String(data?.guestPrice ?? '')} inputMode="numeric" autoComplete="off" />
+            <Field.Error />
+          </Field.Root>
+          <Field.Root
+            name="priceFrom"
+            validate={(value) => (isDate(String(value ?? '')) ? null : '언제부터인지 골라 주세요.')}
+          >
+            <Field.Label>언제부터</Field.Label>
+            <Input.Root type="date" defaultValue={today} />
+            <Field.Description>이날부터의 회차에 새 금액을 매겨요. 그 전 회차는 그대로예요.</Field.Description>
+            <Field.Error />
+          </Field.Root>
+        </FormSheet>
+      )}
+      {editing === 'annualFee' && (
+        <FormSheet
+          {...sheet}
+          title="연회비"
+          description="정회원으로 등록하거나 갱신할 때 장부에 올라가는 금액이에요. 이미 넣은 기간은 그대로예요."
+          submitLabel="바꾸기"
+          onSubmit={(values) =>
+            save.mutate({ annualFee: parseWon(values.annualFee) ?? undefined, money: true, done: '연회비를 바꿨어요.' })
+          }
+        >
+          <Field.Root name="annualFee" validate={amountField}>
+            <Field.Label>연회비</Field.Label>
+            <Input.Root defaultValue={String(data?.annualFee ?? '')} inputMode="numeric" autoComplete="off" />
+            <Field.Error />
+          </Field.Root>
+        </FormSheet>
+      )}
+      {editing === 'treasurerPin' && (
+        <FormSheet
+          {...sheet}
+          title={data?.treasurerPinSet ? '총무 PIN 바꾸기' : '총무 PIN 정하기'}
+          description="통장을 맞추는 한두 사람만 아는 PIN이에요. 정하고 나면 임원 PIN으로는 통장과 요금을 바꿀 수 없어요."
+          submitLabel={data?.treasurerPinSet ? '바꾸기' : '정하기'}
+          onSubmit={(values) =>
+            save.mutate({
+              newTreasurerPin: values.newTreasurerPin,
+              done: data?.treasurerPinSet ? '총무 PIN을 바꿨어요.' : '총무 PIN을 정했어요.',
+            })
+          }
+        >
+          <Field.Root
+            name="newTreasurerPin"
+            validate={(value) => (PIN_PATTERN.test(String(value ?? '')) ? null : '숫자 4~8자리로 적어 주세요.')}
+          >
+            <Field.Label>새 총무 PIN</Field.Label>
+            <PasswordField.Root>
+              <PasswordField.Group>
+                <PasswordField.Input inputMode="numeric" autoComplete="off" maxLength={8} />
+                <PasswordField.Toggle>
+                  <PasswordField.ToggleIndicator />
+                </PasswordField.Toggle>
+              </PasswordField.Group>
+            </PasswordField.Root>
+            <Field.Description>숫자 4~8자리예요. 임원 PIN과 달라야 해요.</Field.Description>
+            <Field.Error />
+          </Field.Root>
+        </FormSheet>
+      )}
     </>
   )
 
@@ -190,6 +349,10 @@ export function SettingsPage() {
         <section className="pc-settings-section">
           <h2>클럽</h2>
           <div>{clubRows}</div>
+        </section>
+        <section className="pc-settings-section">
+          <h2>요금</h2>
+          <div>{feeRows}</div>
         </section>
         <section className="pc-settings-section">
           <h2>들어오는 길</h2>
@@ -208,6 +371,9 @@ export function SettingsPage() {
         <h2 className="screen-overline">클럽</h2>
         <div className="screen-list">{clubRows}</div>
         <div className="screen-band" />
+        <h2 className="screen-overline">요금</h2>
+        <div className="screen-list">{feeRows}</div>
+        <div className="screen-band" />
         <h2 className="screen-overline">들어오는 길</h2>
         <div className="screen-list">{entryRows}</div>
         <div className="screen-rest">{links}</div>
@@ -218,7 +384,18 @@ export function SettingsPage() {
   )
 }
 
-function Row({ label, value, onClick }: { label: string; value?: ReactNode; onClick: () => void }) {
+/** 값 하나를 보여 주는 줄. [onClick]이 없으면 누를 수 없는 읽는 줄이다. */
+function Row({ label, value, onClick }: { label: string; value?: ReactNode; onClick?: () => void }) {
+  if (!onClick) {
+    return (
+      <div className="screen-row" data-setting>
+        <div className="screen-row-main">
+          <div className="screen-row-label">{label}</div>
+          {value !== undefined && <div className="screen-row-meta">{value}</div>}
+        </div>
+      </div>
+    )
+  }
   return (
     <button type="button" className="screen-row pc-row-button" data-setting onClick={onClick}>
       <div className="screen-row-main">

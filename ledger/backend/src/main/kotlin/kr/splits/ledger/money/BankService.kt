@@ -197,7 +197,8 @@ class BankService(
         tx.category = category
         tx.status = TxStatus.DONE
         tx.auto = false
-        if (body.get("remember")?.asBoolean() == true && tx.summaryKey.isNotEmpty()) {
+        val remember = body.get("remember")?.asBoolean() == true && tx.summaryKey.isNotEmpty()
+        if (remember) {
             val rule = rules.findByClubIdAndSummaryKey(club.id, tx.summaryKey)
                 ?: BankRule(club.id, tx.summaryKey, createdAt = now())
             rule.personId = person?.id
@@ -205,7 +206,20 @@ class BankService(
             rules.save(rule)
         }
         val matcher = Matcher(club)
-        absorbManual(tx, txs.findByClubId(club.id).filter { it.source == TxSource.MANUAL }.toMutableList(), matcher)
+        val all = txs.findByClubId(club.id)
+        val manuals = all.filter { it.source == TxSource.MANUAL }.toMutableList()
+        absorbManual(tx, manuals, matcher)
+        if (remember) {
+            // 이미 올라와 기다리던 같은 적요의 거래도 같이 정리한다. 빙상장 출금처럼 매주 같은 이름으로 찍히는 것들이다.
+            all.filter { it.id != tx.id && it.status == TxStatus.PENDING && it.summaryKey == tx.summaryKey && (it.amount > 0) == (tx.amount > 0) }
+                .forEach {
+                    it.personId = person?.id
+                    it.category = category
+                    it.status = TxStatus.DONE
+                    it.auto = true
+                    absorbManual(it, manuals, matcher)
+                }
+        }
         events.admin(club.id, null, "BANK_RESOLVE", "${txLabel(tx)} → ${person?.let(PersonService::label) ?: CATEGORY_LABELS[category]}")
         return dto(tx, matcher)
     }
@@ -324,20 +338,25 @@ class BankService(
             rulesByKey[key]?.let { rule ->
                 val person = person(rule.personId)
                 if (rule.personId == null || person != null) {
-                    return Match(person, rule.category ?: guessCategory(summary), done = true)
+                    return Match(person, rule.category ?: TxCategory.RINK_FEE, done = true)
                 }
             }
             if (amount <= 0) return Match(null, null, done = false)
             // 같은 이름이 둘이면 누구 것인지 알 수 없으니 사람에게 넘긴다.
             val found = candidates(summary).singleOrNull() ?: return Match(null, null, done = false)
-            // 두 글자 이름은 남의 이름 안에도 들어 있기 쉽다("가람" ⊂ "다가람"). 똑같을 때만 스스로 붙인다.
-            if (found.nameKey != key && found.nameKey.length < MIN_AUTO_CONTAINED) return Match(null, null, done = false)
-            return Match(found, guessCategory(summary), done = true)
+            if (found.nameKey == key) return Match(found, TxCategory.RINK_FEE, done = true)
+            // 이름에 다른 말이 붙었으면 그 말이 대관료나 연회비일 때만 스스로 붙인다.
+            // "회식비 홍길동"을 대관료로 받으면 안 되고, 두 글자 이름은 남의 이름 안에도 들어 있기 쉽다("가람" ⊂ "다가람").
+            val rest = key.replace(found.nameKey, "").filter { it.isLetterOrDigit() }
+            val category = when (rest) {
+                in RINK_WORDS -> TxCategory.RINK_FEE
+                in ANNUAL_WORDS -> TxCategory.ANNUAL_FEE
+                else -> null
+            }
+            if (category == null || found.nameKey.length < MIN_AUTO_CONTAINED) return Match(null, null, done = false)
+            return Match(found, category, done = true)
         }
     }
-
-    private fun guessCategory(summary: String): String =
-        if (ANNUAL_WORDS.any { summary.contains(it) }) TxCategory.ANNUAL_FEE else TxCategory.RINK_FEE
 
     /**
      * 파일에서 온 입금이 사람에게 붙었을 때, 같은 계정에 손으로 찍어 둔 같은 금액의 확인이 사흘 안에 있으면 지운다.
@@ -433,7 +452,8 @@ class BankService(
         private const val MIN_NAME = 2
         private const val MIN_AUTO_CONTAINED = 3
         private const val MANUAL_WINDOW_DAYS = 3L
-        private val ANNUAL_WORDS = listOf("연회비", "회비", "가입")
+        private val RINK_WORDS = setOf("대관", "대관료", "대관비", "대관료입금", "대관비입금")
+        private val ANNUAL_WORDS = setOf("연회비", "회비", "가입", "가입비", "정회원", "정회원가입", "정회원연회비", "연회비입금")
         private val CATEGORY_LABELS = mapOf(
             TxCategory.RINK_FEE to "대관료",
             TxCategory.ANNUAL_FEE to "연회비",

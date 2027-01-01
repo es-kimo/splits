@@ -141,6 +141,7 @@ class MoneyApiTest : ApiTestSupport() {
         assertEquals("2026-12-21", account["lastPaidOn"].asText())
         assertEquals(listOf("SESSION", "PAYMENT", "SESSION", "SESSION"), statement["entries"].map { it["kind"].asText() })
         assertEquals(listOf(-15_000, 5_000, -10_000, -25_000), statement["entries"].map { it["balanceAfter"].asInt() })
+        assertEquals(listOf(false, true, false, false), statement["entries"].map { it["removable"].asBoolean() })
         assertEquals(listOf(10_000, 15_000), statement["unpaid"].map { it["amount"].asInt() })
         assertEquals("12월 27일 (일) 대관", statement["unpaid"][0]["label"].asText())
 

@@ -41,6 +41,8 @@ data class LedgerEntryDto(
     val personName: String,
     val amount: Int,
     val balanceAfter: Int,
+    /** 지울 수 있는 줄: 손으로 찍은 입금 확인과 조정. 파일에서 온 입금은 지우지 못한다. */
+    val removable: Boolean,
 )
 
 data class UnpaidDto(val date: String, val label: String, val personName: String, val amount: Int)
@@ -99,6 +101,7 @@ class LedgerService(
         val personName: String,
         /** 요금은 음수, 입금은 양수. */
         val amount: Int,
+        val removable: Boolean = false,
     )
 
     /**
@@ -146,13 +149,14 @@ class LedgerService(
                 Line(
                     "PAYMENT", tx.id, tx.occurredAt.toLocalDate(), if (tx.amount >= 0) "입금" else "환불",
                     listOfNotNull(tx.summary.ifBlank { null }, manual).joinToString(" · ").ifEmpty { null }, nameOf(personId), tx.amount,
+                    removable = tx.source == TxSource.MANUAL,
                 ),
             )
         }
         for (adjustment in adjustments.findByClubId(club.id)) {
             add(
                 adjustment.personId,
-                Line("ADJUSTMENT", adjustment.id, adjustment.occurredOn, "조정", adjustment.reason, nameOf(adjustment.personId), adjustment.amount),
+                Line("ADJUSTMENT", adjustment.id, adjustment.occurredOn, "조정", adjustment.reason, nameOf(adjustment.personId), adjustment.amount, removable = true),
             )
         }
 
@@ -168,7 +172,7 @@ class LedgerService(
         var running = 0
         val entries = sorted.map {
             running += it.amount
-            LedgerEntryDto(it.kind, it.refId, it.date.toString(), it.label, it.detail, it.personName, it.amount, running)
+            LedgerEntryDto(it.kind, it.refId, it.date.toString(), it.label, it.detail, it.personName, it.amount, running, it.removable)
         }
 
         // 먼저 생긴 요금부터 채운다. 요금은 대관료, 연회비, 음수 조정이고 나머지가 채우는 돈이다.

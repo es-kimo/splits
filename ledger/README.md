@@ -244,6 +244,7 @@ interface LedgerEntry {
   personName: string               // 누구 것인지. 대신 내 주는 사람의 요금이면 그 사람 이름
   amount: number                   // 요금은 음수, 입금은 양수
   balanceAfter: number
+  removable: boolean               // 손으로 찍은 입금 확인과 조정만 지울 수 있어요
 }
 interface LedgerStatement {
   account: LedgerAccount
@@ -316,7 +317,7 @@ interface BankSummary {
 | DELETE | `/admin/adjustments/{id}` | 총무 | | `LedgerStatement` |
 | POST | `/admin/bank/import` | 총무 | multipart `file` (토스뱅크 거래내역 xlsx, 2MB까지) | `BankImportResult`. 읽지 못하면 400 `BANK_FILE_INVALID` |
 | GET | `/admin/bank/tx?status=pending\|all&month=` | 총무 | | `BankTx[]` 최신순. `month`가 없으면 전체(최대 500건) |
-| PATCH | `/admin/bank/tx/{id}` | 총무 | `{ personId?: number \| null, category, remember? }` | `BankTx`. `DONE`이 돼요. `remember`가 참이면 같은 적요를 다음부터 같게 처리해요 |
+| PATCH | `/admin/bank/tx/{id}` | 총무 | `{ personId?: number \| null, category, remember? }` | `BankTx`. `DONE`이 돼요. `remember`가 참이면 같은 적요를 다음부터 같게 처리하고, 기다리던 같은 적요의 거래도 같이 정리해요 |
 | POST | `/admin/bank/manual` | 임원 | `{ personId, amount, date?, category? }` | 201 `BankTx`. 손으로 찍는 입금 확인. 나중에 파일에서 같은 사람·금액·사흘 안의 거래가 들어오면 그걸로 대신해요 |
 | DELETE | `/admin/bank/tx/{id}` | 임원 | | 204. 손으로 찍은 것만 지울 수 있어요. 파일에서 온 것은 409 `TX_FROM_FILE` |
 | GET | `/admin/bank/summary?month=` | 총무 | | `BankSummary`. `month`가 없으면 이번 달 |
@@ -324,14 +325,16 @@ interface BankSummary {
 
 사람을 합치면 정회원 기간, 예외, 조정, 입금, 기억한 적요, 같이 내는 관계도 남는 쪽으로 옮겨요.
 
+정회원 기간을 넣으면 그 기간의 연회비가 시작일에 매겨져요. 이 도구를 쓰기 전에 이미 받은 연회비라면 `fee: 0`으로 넣어요. 그러지 않으면 미납으로 잡혀요.
+
 ### 통장 파일에서 사람을 찾는 순서
 
 1. 기억한 적요와 같으면 그 사람(또는 분류)
 2. 입금이고 적요가 한 사람의 이름과 똑같으면 그 사람. 같은 이름이 둘이면 후보로만
-3. 입금이고 적요 안에 이름이 들어 있는 사람이 하나뿐이면 그 사람. 두 글자 이름은 후보로만
-4. 나머지와 기억에 없는 출금은 `PENDING`
+3. 입금이고 적요가 "이름 + 대관료"나 "이름 + 연회비"처럼 **이름에 요금을 뜻하는 말만** 붙은 것이면 그 사람. 두 글자 이름은 후보로만
+4. 나머지와 기억에 없는 출금은 `PENDING`. 적요 안에 이름이 들어 있는 사람은 후보(`candidates`)로 줘요
 
-적요에 "연회비", "회비", "가입"이 있으면 `ANNUAL_FEE`, 아니면 `RINK_FEE`로 넣어요.
+3에서 붙은 말이 "연회비", "회비", "가입" 쪽이면 `ANNUAL_FEE`, 아니면 `RINK_FEE`예요. "회식비 홍길동"처럼 다른 말이 붙은 입금은 대관료로 잘못 받지 않도록 사람이 봐요.
 
 ## 로컬 실행
 

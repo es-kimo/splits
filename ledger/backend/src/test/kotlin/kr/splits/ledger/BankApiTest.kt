@@ -83,32 +83,35 @@ class BankApiTest : ApiTestSupport() {
             // 두 글자 이름은 똑같을 때만 스스로 붙인다.
             Row("2026.12.29 08:10:00", "마루", 15_000, 100_000),
             Row("2026.12.29 08:20:00", "한마루", 15_000, 115_000),
+            // 이름에 대관료나 연회비가 아닌 말이 붙으면 묻는다.
+            Row("2026.12.30 19:00:00", "회식비 이나래", 20_000, 135_000),
         )
 
         val result = club.upload(file)
         assertEquals(200, result.status)
-        assertEquals(8, result.body["rows"].asInt())
-        assertEquals(8, result.body["added"].asInt())
+        assertEquals(9, result.body["rows"].asInt())
+        assertEquals(9, result.body["added"].asInt())
         assertEquals(4, result.body["matched"].asInt())
-        assertEquals(4, result.body["pending"].asInt())
+        assertEquals(5, result.body["pending"].asInt())
         assertEquals("2026-12-27", result.body["from"].asText())
-        assertEquals("2026-12-29", result.body["to"].asText())
+        assertEquals("2026-12-30", result.body["to"].asText())
         assertEquals(0, result.body["chainBreaks"].asInt())
 
         assertEquals(40_000, club.balance("김가람"))
         assertEquals(15_000, club.balance("이나래"))
 
         val all = club.admin(HttpMethod.GET, "/bank/tx?month=2026-12").body
-        assertEquals(8, all.size())
-        assertEquals("김가람 연회비", all[2]["summary"].asText())
-        assertEquals("ANNUAL_FEE", all[2]["category"].asText())
-        assertTrue(all[2]["auto"].asBoolean())
-        assertEquals("2026-12-29T08:00:00+09:00", all[2]["at"].asText())
+        assertEquals(9, all.size())
+        assertEquals("김가람 연회비", all[3]["summary"].asText())
+        assertEquals("ANNUAL_FEE", all[3]["category"].asText())
+        assertTrue(all[3]["auto"].asBoolean())
+        assertEquals("2026-12-29T08:00:00+09:00", all[3]["at"].asText())
         assertEquals(15_000, club.balance("마루"))
         assertEquals(0, club.admin(HttpMethod.GET, "/bank/tx?month=2027-01").body.size())
 
         val pending = club.pending().associateBy { it["summary"].asText() }
-        assertEquals(setOf("박다온", "나래맘", "가상빙상장", "한마루"), pending.keys)
+        assertEquals(setOf("박다온", "나래맘", "가상빙상장", "한마루", "회식비 이나래"), pending.keys)
+        assertEquals(listOf("이나래"), pending.getValue("회식비 이나래")["candidates"].map { it["name"].asText() })
         assertEquals(listOf("마루"), pending.getValue("한마루")["candidates"].map { it["name"].asText() })
         // 같은 이름이 둘이면 누구 것인지 묻는다.
         assertEquals(2, pending.getValue("박다온")["candidates"].size())
@@ -117,7 +120,7 @@ class BankApiTest : ApiTestSupport() {
         // 같은 파일을 다시 올려도 늘지 않는다.
         val again = club.upload(file)
         assertEquals(0, again.body["added"].asInt())
-        assertEquals(8, again.body["duplicates"].asInt())
+        assertEquals(9, again.body["duplicates"].asInt())
         assertEquals(40_000, club.balance("김가람"))
     }
 
@@ -126,11 +129,15 @@ class BankApiTest : ApiTestSupport() {
         val club = createClub("이나래")
         club.upload(
             tossXlsx(
-                Row("2026.12.27 09:30:00", "나래맘", 15_000, 115_000),
-                Row("2026.12.28 11:00:00", "가상빙상장", -100_000, 15_000),
+                Row("2026.12.20 09:30:00", "나래맘", 15_000, 215_000),
+                Row("2026.12.21 11:00:00", "가상빙상장", -100_000, 115_000),
+                Row("2026.12.27 09:30:00", "나래맘", 15_000, 130_000),
+                Row("2026.12.28 11:00:00", "가상빙상장", -100_000, 30_000),
             ),
         )
-        val pending = club.pending().associateBy { it["summary"].asText() }
+        assertEquals(4, club.pending().size())
+        // 최신순이라 같은 적요 가운데 12월 27~28일 것이 잡힌다.
+        val pending = club.pending().reversed().associateBy { it["summary"].asText() }
         val deposit = pending.getValue("나래맘")["id"].asLong()
         val cost = pending.getValue("가상빙상장")["id"].asLong()
 
@@ -142,24 +149,26 @@ class BankApiTest : ApiTestSupport() {
         assertEquals("DONE", resolved["status"].asText())
         assertEquals("이나래", resolved["personName"].asText())
         assertEquals(false, resolved["auto"].asBoolean())
+        // 기억시키면 기다리던 같은 적요의 거래도 같이 정리된다.
+        assertEquals(2, club.pending().size())
+        assertEquals(30_000, club.balance("이나래"))
         club.admin(HttpMethod.PATCH, "/bank/tx/$cost", mapOf("category" to "RINK_COST", "remember" to true))
         assertEquals(0, club.pending().size())
-        assertEquals(15_000, club.balance("이나래"))
         assertEquals(listOf("나래맘"), club.admin(HttpMethod.GET, "/people/${club.id("이나래")}/money").body["aliases"].map { it.asText() })
 
         val next = club.upload(
             tossXlsx(
-                Row("2027.01.02 20:00:00", "나래맘", 15_000, 30_000),
-                Row("2027.01.02 21:00:00", "가상빙상장", -20_000, 10_000),
+                Row("2027.01.02 20:00:00", "나래맘", 15_000, 45_000),
+                Row("2027.01.02 21:00:00", "가상빙상장", -20_000, 25_000),
             ),
         )
         assertEquals(2, next.body["matched"].asInt())
         assertEquals(0, next.body["pending"].asInt())
-        assertEquals(30_000, club.balance("이나래"))
+        assertEquals(45_000, club.balance("이나래"))
 
         // 잘못 붙인 것은 다시 고칠 수 있다. 사람을 떼면 장부에서도 빠진다.
         club.admin(HttpMethod.PATCH, "/bank/tx/$deposit", mapOf("personId" to null, "category" to "OTHER"))
-        assertEquals(15_000, club.balance("이나래"))
+        assertEquals(30_000, club.balance("이나래"))
         assertEquals("TX_FROM_FILE", club.admin(HttpMethod.DELETE, "/bank/tx/$deposit").body["code"].asText())
     }
 

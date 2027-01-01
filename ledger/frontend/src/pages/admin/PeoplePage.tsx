@@ -8,11 +8,24 @@ import { PcHead, Shell } from '../../components/Shell'
 import { ConfirmDialog, EdgeSheet, FootButton, FormSheet } from '../../components/Sheets'
 import { useToast } from '../../components/Toasts'
 import { api, errorMessage, hasCode } from '../../lib/api'
-import { shortDateLabel } from '../../lib/dates'
+import { dottedDate, shortDateLabel } from '../../lib/dates'
+import { memberStateLabel, personFeeNotes } from '../../lib/money'
 import { keys, useAdminPeople } from '../../lib/queries'
 import { cleanName, parseBulkNames } from '../../lib/search'
 import type { AdminPerson } from '../../lib/types'
 import { useWide } from '../../lib/viewport'
+import { MoneyModeSheet, MoneySection, type MoneyMode } from './PersonMoney'
+
+/** 이름 옆의 정회원 표시. 기간이 지났는데 끝내지 않았으면 눈에 띄게 한다. */
+function MemberBadge({ person }: { person: Pick<AdminPerson, 'memberState'> }) {
+  const label = memberStateLabel(person.memberState)
+  if (label === null) return null
+  return (
+    <Badge.Root size="sm" tone={person.memberState === 'EXPIRED' ? 'warning' : 'neutral'}>
+      {label}
+    </Badge.Root>
+  )
+}
 
 type Dialog = 'add' | 'bulk' | null
 
@@ -155,6 +168,8 @@ export function PeoplePage() {
             <Table.Row>
               <Table.ColumnHeader>이름</Table.ColumnHeader>
               <Table.ColumnHeader>소속이나 별명</Table.ColumnHeader>
+              <Table.ColumnHeader>정회원 기간</Table.ColumnHeader>
+              <Table.ColumnHeader>요금</Table.ColumnHeader>
               <Table.ColumnHeader>마지막 출석</Table.ColumnHeader>
               <Table.ColumnHeader align="end">출석</Table.ColumnHeader>
             </Table.Row>
@@ -165,10 +180,13 @@ export function PeoplePage() {
                 <Table.RowHeader>
                   <span className="app-name-cell">
                     <Table.RowTrigger onClick={() => setPickedId(person.id)}>{person.name}</Table.RowTrigger>
+                    <MemberBadge person={person} />
                     {!person.active && <Badge.Root size="sm">쓰지 않음</Badge.Root>}
                   </span>
                 </Table.RowHeader>
                 <Table.Cell>{person.note}</Table.Cell>
+                <Table.Cell>{person.memberUntil ? `${dottedDate(person.memberUntil)}까지` : ''}</Table.Cell>
+                <Table.Cell>{personFeeNotes(person).join(' · ')}</Table.Cell>
                 <Table.Cell>{lastSeen(person)}</Table.Cell>
                 <Table.Cell numeric>{person.attendCount}회</Table.Cell>
               </Table.Row>
@@ -259,10 +277,15 @@ export function PeoplePage() {
               <div className="screen-row-main">
                 <div className="screen-row-title">
                   {person.name}
+                  <MemberBadge person={person} />
                   {!person.active && <Badge.Root size="sm">쓰지 않음</Badge.Root>}
                 </div>
                 <div className="screen-row-meta">
-                  {[person.note, person.lastAttendedOn ? `마지막 출석 ${lastSeen(person)}` : lastSeen(person)]
+                  {[
+                    person.note,
+                    ...personFeeNotes(person),
+                    person.lastAttendedOn ? `마지막 출석 ${lastSeen(person)}` : lastSeen(person),
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </div>
@@ -285,13 +308,14 @@ interface PersonSheetProps {
   onChanged: (message: string) => void
 }
 
-/** 한 사람: 이름과 메모를 고치고, 쓰지 않게 하고, 다른 사람과 합친다. */
+/** 한 사람: 이름과 메모를 고치고, 쓰지 않게 하고, 다른 사람과 합치고, 요금 설정을 본다. */
 function PersonSheet({ person, onClose, onChanged }: PersonSheetProps) {
   // 닫히는 동안에도 글이 남아 있게 마지막으로 연 사람을 기억한다.
   const [shown, setShown] = useState<AdminPerson | null>(null)
   const [merging, setMerging] = useState(false)
   const [mergeQuery, setMergeQuery] = useState('')
   const [target, setTarget] = useState<AdminPerson | null>(null)
+  const [moneyMode, setMoneyMode] = useState<MoneyMode | null>(null)
   const candidates = useAdminPeople(mergeQuery, merging && mergeQuery.trim().length > 0)
 
   useEffect(() => {
@@ -301,6 +325,7 @@ function PersonSheet({ person, onClose, onChanged }: PersonSheetProps) {
     if (person === null) {
       setMerging(false)
       setMergeQuery('')
+      setMoneyMode(null)
     }
   }, [person])
 
@@ -324,6 +349,18 @@ function PersonSheet({ person, onClose, onChanged }: PersonSheetProps) {
 
   const exists = hasCode(save.error, 'PERSON_EXISTS')
   const open = person !== null
+
+  if (moneyMode && shown) {
+    return (
+      <MoneyModeSheet
+        open={open}
+        person={shown}
+        mode={moneyMode}
+        onBack={() => setMoneyMode(null)}
+        onClose={onClose}
+      />
+    )
+  }
 
   if (merging) {
     const others = (candidates.data ?? []).filter((candidate) => candidate.id !== shown?.id && candidate.active)
@@ -456,6 +493,7 @@ function PersonSheet({ person, onClose, onChanged }: PersonSheetProps) {
           <Switch.Thumb />
         </Switch.Root>
       </div>
+      {shown && <MoneySection personId={shown.id} onOpen={setMoneyMode} />}
     </FormSheet>
   )
 }

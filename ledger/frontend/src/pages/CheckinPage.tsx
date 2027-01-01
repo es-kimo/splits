@@ -12,10 +12,11 @@ import { useToast } from '../components/Toasts'
 import { ApiError, api, errorMessage } from '../lib/api'
 import { copyText } from '../lib/clipboard'
 import { clockLabel, dateLabel } from '../lib/dates'
+import { expectedFee, feeBreakdown, rateKindLabel, won } from '../lib/money'
 import { TODAY_POLL_MS, keys } from '../lib/queries'
 import { session, useSession } from '../lib/session'
 import { checkinBlock, sessionMeta, sessionTitle, withRo } from '../lib/sessionText'
-import type { Club, Person, Session, Today } from '../lib/types'
+import type { Club, Person, Session, Today, TodayFee } from '../lib/types'
 import { useWide } from '../lib/viewport'
 import { FindMe } from './FindMe'
 
@@ -73,11 +74,21 @@ export function CheckinPage() {
         me={me}
         session={today.data.session}
         attendance={today.data.attendance}
+        fee={today.data.fee}
         onChange={setToday}
       />
     )
   }
-  return <Checkin club={club} me={me} session={today.data?.session ?? null} loading={!today.data} onChange={setToday} />
+  return (
+    <Checkin
+      club={club}
+      me={me}
+      session={today.data?.session ?? null}
+      fee={today.data?.fee ?? null}
+      loading={!today.data}
+      onChange={setToday}
+    />
+  )
 }
 
 /** 드물게 쓰는 길. 좁은 화면은 남는 회색 자리에, 넓은 화면은 내용 맨 아래 선 밑에 글자로만 둔다. */
@@ -109,11 +120,13 @@ interface CheckinProps {
   club: Club
   me: Person | null
   session: Session | null
+  /** 오늘 회차의 요금. 이 사람이 오늘 낼 금액만 알려 준다. 밀린 돈이나 잔액은 이 화면에 없다. */
+  fee: TodayFee | null
   loading: boolean
   onChange: (today: Today) => void
 }
 
-function Checkin({ club, me, session: current, loading, onChange }: CheckinProps) {
+function Checkin({ club, me, session: current, fee, loading, onChange }: CheckinProps) {
   const wide = useWide()
   const [companions, setCompanions] = useState(0)
   const block = loading ? null : checkinBlock(current)
@@ -127,6 +140,9 @@ function Checkin({ club, me, session: current, loading, onChange }: CheckinProps
   const meta = loading ? <Skeleton.Root variant="text" /> : current ? sessionMeta(current) : block?.note
   // 체크인할 수 없을 때는 고를 것이 없으니 인원 칸을 두지 않는다.
   const canPick = loading || block === null
+  // 체크인할 수 있을 때만 오늘 낼 금액을 미리 보여 준다. 같이 온 사람 수를 바꾸면 따라 바뀐다.
+  const total = fee && block === null ? expectedFee(fee, companions) : null
+  const breakdown = fee && total !== null ? feeBreakdown(fee, companions) : null
   const rows = (
     <>
       <div className="screen-row" data-setting>
@@ -144,6 +160,18 @@ function Checkin({ club, me, session: current, loading, onChange }: CheckinProps
             <div className="screen-row-meta">아이나 지인처럼 따로 체크인하지 않는 사람 수예요.</div>
           </div>
           <CompanionStepper value={companions} onChange={setCompanions} disabled={loading} />
+        </div>
+      )}
+      {/* 넓은 화면에서는 옆의 확인 자리가 금액을 말한다. */}
+      {total !== null && !wide && (
+        <div className="screen-row" data-setting>
+          <div className="screen-row-main">
+            <div className="screen-row-label">오늘 낼 금액</div>
+            <div className="screen-row-meta">{breakdown}</div>
+          </div>
+          <div className="screen-amount" aria-live="polite">
+            {won(total)}
+          </div>
         </div>
       )}
     </>
@@ -193,13 +221,33 @@ function Checkin({ club, me, session: current, loading, onChange }: CheckinProps
               )}
               <dt>이름</dt>
               <dd>{me ? me.name : <Skeleton.Root variant="text" />}</dd>
-              {canPick && (
+              {canPick && total === null && (
                 <>
                   <dt data-total data-lead>
                     모두
                   </dt>
                   <dd data-total data-lead data-strong>
                     {companions + 1}명
+                  </dd>
+                </>
+              )}
+              {canPick && total !== null && fee && fee.rate !== null && fee.rateKind !== null && (
+                <>
+                  <dt>모두</dt>
+                  <dd>{companions + 1}명</dd>
+                  <dt>{rateKindLabel(fee.rateKind)}</dt>
+                  <dd>{won(fee.rate)}</dd>
+                  {companions > 0 && (
+                    <>
+                      <dt>같이 온 사람 {companions}명</dt>
+                      <dd>{won(companions * fee.guestPrice)}</dd>
+                    </>
+                  )}
+                  <dt data-total data-lead>
+                    오늘 낼 금액
+                  </dt>
+                  <dd data-total data-lead data-strong>
+                    {won(total)}
                   </dd>
                 </>
               )}
@@ -242,10 +290,11 @@ interface ResultProps {
   me: Person
   session: Session
   attendance: NonNullable<Today['attendance']>
+  fee: TodayFee
   onChange: (today: Today) => void
 }
 
-function Result({ club, me, session: current, attendance, onChange }: ResultProps) {
+function Result({ club, me, session: current, attendance, fee, onChange }: ResultProps) {
   const toast = useToast()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(attendance.companions)
@@ -297,16 +346,32 @@ function Result({ club, me, session: current, attendance, onChange }: ResultProp
         <dd>{attendance.companions > 0 ? `${attendance.companions}명` : '없음'}</dd>
         <dt>체크인한 시각</dt>
         <dd>{clockLabel(attendance.checkedInAt)}</dd>
+        {fee.amount !== null && (
+          <>
+            <dt data-total>오늘 낼 금액</dt>
+            <dd data-total>{won(fee.amount)}</dd>
+          </>
+        )}
       </dl>
     </>
   )
   const deposit = (club.notice || club.account) && (
     <>
       {club.notice && <p className="app-notice">{club.notice}</p>}
-      {club.account && (
+      {(club.account || fee.amount !== null) && (
         <dl className={club.notice ? 'screen-receipt screen-sheet-receipt' : 'screen-receipt'}>
-          <dt>계좌</dt>
-          <dd>{club.account}</dd>
+          {club.account && (
+            <>
+              <dt>계좌</dt>
+              <dd>{club.account}</dd>
+            </>
+          )}
+          {fee.amount !== null && (
+            <>
+              <dt>보낼 금액</dt>
+              <dd data-strong>{won(fee.amount)}</dd>
+            </>
+          )}
         </dl>
       )}
       {club.account && <p className="app-note app-gap">입금할 때 보내는 분 이름을 {withRo(me.name)} 적어 주세요.</p>}

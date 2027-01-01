@@ -71,6 +71,40 @@ export function monthRange(month: string): { from: string; to: string } {
   return { from: `${month}-01`, to: `${month}-${pad(last)}` }
 }
 
+function toYmdText(value: Date): string {
+  return `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`
+}
+
+/** 날짜 칸에 적은 글이 실제로 있는 날짜인지. "2027-02-30"은 아니다. */
+export function isDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false
+  const { year, month, day } = parseYmd(text)
+  return toYmdText(new Date(Date.UTC(year, month - 1, day))) === text
+}
+
+/** 2027-01-03, -1 → 2027-01-02 */
+export function addDays(date: string, days: number): string {
+  const { year, month, day } = parseYmd(date)
+  return toYmdText(new Date(Date.UTC(year, month - 1, day + days)))
+}
+
+/** 정회원 기간의 기본 끝: 시작일에서 1년 뒤 하루 전. 2027-01-03 → 2028-01-02 */
+export function yearEnd(startsOn: string): string {
+  const { year, month, day } = parseYmd(startsOn)
+  return toYmdText(new Date(Date.UTC(year + 1, month - 1, day - 1)))
+}
+
+/** 해까지 짧게. 2027-01-03 → "2027. 1. 3." */
+export function dottedDate(date: string): string {
+  const { year, month, day } = parseYmd(date)
+  return `${year}. ${month}. ${day}.`
+}
+
+/** 기간을 한 줄로. 끝이 없으면 "2027. 1. 3.부터". */
+export function periodLabel(startsOn: string, endsOn: string | null): string {
+  return endsOn === null ? `${dottedDate(startsOn)}부터` : `${dottedDate(startsOn)} ~ ${dottedDate(endsOn)}`
+}
+
 /** 지금이 한국 날짜로 며칠인지. */
 export function todayInKst(nowMs: number): string {
   const kst = new Date(nowMs + KST_OFFSET_MS)

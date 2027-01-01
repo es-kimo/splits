@@ -181,3 +181,132 @@ body {
   align-items: center;
   gap: var(--ds-space-1-5);
 }
+
+/* 2단계: 요금, 통장, 장부 */
+
+/* 좁은 화면의 탭은 몸 전체를 차지하고, 고른 탭의 내용이 그 아래로 이어진다. */
+.app-tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-tabs > .ds-tabs-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+/* 넓은 화면: 탭의 선과 그 아래 내용 사이. */
+.pc .app-tab-panel {
+  margin-top: var(--ds-space-6);
+}
+
+/* "누구세요?" 아래의 한 줄 설명. */
+.app-who-note {
+  padding-inline: var(--ds-space-4);
+}
+
+.pc .app-who-note {
+  margin-bottom: var(--ds-space-4);
+  padding-inline: 0;
+}
+
+/* 달을 앞뒤로 넘기는 자리: 화살표 사이에 달 이름. */
+.app-month {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  font-size: var(--ds-font-size-sm);
+  font-weight: var(--ds-font-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 목록 위에 보기와 달을 나란히 둔다. */
+.app-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+}
+
+/* 시트의 몸을 나누는 작은 제목. 제목 옆에 버튼 하나를 둘 수 있다. */
+.app-sheet-title {
+  margin: 0;
+  color: var(--ds-color-fg-subtle);
+  font-size: var(--ds-font-size-xs);
+  font-weight: var(--ds-font-weight-semibold);
+}
+
+.app-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+}
+
+.app-sheet-section {
+  margin-top: var(--ds-space-6);
+}
+
+.app-sheet-section > .screen-receipt,
+.app-sheet-section > .ds-toggle-group {
+  margin-top: var(--ds-space-3);
+}
+
+/* 사람 시트의 요금 구획: 폼 아래에 선을 긋고 구역을 띄워 놓는다. */
+.app-money {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-5);
+  padding-top: var(--ds-space-6);
+  border-top: 1px solid var(--ds-color-border-default);
+}
+
+/* 목록 끝의 "넣기" 줄: 더하기 표시와 강조색 글자. */
+.app-add-row {
+  gap: var(--ds-space-2);
+  color: var(--ds-color-accent-fg);
+  font-size: var(--ds-font-size-sm);
+  font-weight: var(--ds-font-weight-medium);
+}
+
+/* 정산 위의 알림들. */
+.app-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  margin-top: var(--ds-space-4);
+}
+
+.pc .app-alerts {
+  margin-top: 0;
+}
+
+.app-alert-action {
+  margin-top: var(--ds-space-3);
+}
+
+.app-alert-list {
+  margin: var(--ds-space-2) 0 0;
+  padding-inline-start: var(--ds-space-5);
+  font-size: var(--ds-font-size-sm);
+}
+
+/* 요약의 둘째 줄은 첫 줄에 붙인다. */
+.app-summary-more {
+  min-height: 0;
+  margin-top: 0;
+}
+
+/* 도구 줄의 토글 묶음은 칸마다 글자만큼 넓다. 길이가 다른 이름표가 잘리지 않는다. */
+.pc-tools .ds-toggle-group > .ds-toggle {
+  flex: none;
+}
+
+/* 시트의 몸에 놓은 요약: 이름표, 큰 숫자, 한 줄. 좁은 화면의 시트에는 문단 여백이 남아 있어 지운다. */
+.app-sheet-figure p {
+  margin: 0;
+}
