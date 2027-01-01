@@ -144,9 +144,66 @@ cd ledger/frontend && npm install && npm run dev
 curl -s -X POST http://localhost:8091/api/v1/bootstrap/clubs -H 'Content-Type: application/json' -H 'X-Bootstrap-Secret: local-bootstrap' -d '{"name":"테스트 클럽","adminPin":"2468"}' -w '\n%{http_code} %{content_type}\n'
 ```
 
+## 배포
+
+`reservation`과 같은 오라클 인스턴스, 같은 Cloudflare 영역(`splits.kr`)에 올려요.
+
+| 주소 | 역할 | 어디서 |
+|---|---|---|
+| `rink.splits.kr` | 화면 + `/api` 프록시 | Cloudflare Worker (`frontend/wrangler.jsonc`) |
+| `rink-api.splits.kr` | 백엔드 | 오라클 인스턴스의 2053 포트, Cloudflare 프록시 경유 |
+
+- 8443은 `reservation`이 쓰고 있어서 2053을 써요. Cloudflare가 프록시하는 HTTPS 포트 중 하나예요.
+- 주소를 바꾸려면 `frontend/wrangler.jsonc`의 두 곳과 아래 DNS 이름을 함께 바꿔요.
+- MySQL은 메모리를 작게 잡았어요(`docker-compose.prod.yml`). 백엔드와 합쳐 500MB쯤 써요.
+
+### 처음 한 번 (사람이 직접)
+
+1. Cloudflare DNS에 A 레코드 `rink-api` → 인스턴스 공인 IP를 **프록시됨**으로 추가해요.
+2. 오라클 콘솔의 보안 목록에 수신 규칙(TCP 2053)을 추가해요.
+3. 인스턴스에서 환경 파일을 만들어 채워요.
+
+   ```bash
+   cd ~/splits/ledger && cp env.example .env
+   ```
+
+4. 인증서를 `certs/origin.pem`, 개인 키를 `certs/origin.key`로 두고, 컨테이너 사용자(UID 1001)만 읽게 해요. `reservation`에서 만든 Cloudflare Origin CA 인증서가 `*.splits.kr`을 덮으면 그대로 복사해도 돼요. 아니면 `rink-api.splits.kr`용으로 새로 만들어요.
+
+   ```bash
+   sudo cp -r ~/splits/reservation/certs ~/splits/ledger/certs
+   ```
+
+   ```bash
+   sudo chown -R 1001:1001 certs && sudo chmod 600 certs/origin.key
+   ```
+
+5. 백엔드를 띄워요.
+
+   ```bash
+   docker compose -f docker-compose.prod.yml up -d --build
+   ```
+
+6. 클럽을 만들고, `.env`의 `BOOTSTRAP_SECRET`을 비운 뒤 백엔드를 다시 띄워 엔드포인트를 닫아요. 응답의 `accessToken`이 참석자용 링크(`https://rink.splits.kr/g/<accessToken>`)에 들어가요.
+
+   ```bash
+   curl -s -X POST https://rink-api.splits.kr:2053/api/v1/bootstrap/clubs -H 'Content-Type: application/json' -H 'X-Bootstrap-Secret: <BOOTSTRAP_SECRET 값>' -d '{"name":"<클럽 이름>","adminPin":"<PIN>"}' -w '\n%{http_code} %{content_type}\n'
+   ```
+
+GitHub 저장소 비밀값(`ORACLE_HOST`, `ORACLE_USERNAME`, `ORACLE_SSH_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`)은 `reservation`과 같은 것을 써요.
+
+### 이후
+
+`ledger-v0.1.0` 같은 태그를 푸시하면 `.github/workflows/ledger-deploy.yml`이 백엔드와 프런트를 올려요.
+이 워크플로는 `reservation` 배포와 같은 줄에 서요. 둘이 인스턴스의 같은 체크아웃(`~/splits`)을 바꾸기 때문이에요.
+
+### 운영을 시작하기 전에
+
+- 참석자용 링크를 아는 사람은 이름을 등록하고 체크인할 수 있어요. 링크는 클럽 카톡방에만 올려요.
+- DB 백업이 없어요. `ledger_mysql_data` 볼륨을 주기적으로 덤프하는 일은 따로 정해야 해요.
+
 ## 아직 없는 것
 
-- 배포 구성. 주소가 정해지지 않아 `frontend/wrangler.jsonc`의 주소는 임시값이고, 운영용 compose와 배포 워크플로는 없어요.
+- DB 백업.
 - 넓은 화면 배치. PC에서는 좁은 화면이 가운데 기둥으로 보여요.
 - 요금, 입금 대조, 미납(2단계).
 

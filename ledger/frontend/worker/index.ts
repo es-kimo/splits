@@ -1,5 +1,5 @@
 /**
- * 대관 체크인 화면 앞단 (주소 미정, 임시값 rink.splits.kr).
+ * rink.splits.kr 앞단.
  *
  * - /api/* 는 오라클 인스턴스의 백엔드로 넘긴다. 브라우저에서 보면 같은 출처라 CORS 설정이 필요 없다.
  * - 나머지는 빌드된 정적 파일을 내려준다. 없는 경로는 wrangler 설정에 따라 index.html이 나간다.
@@ -7,7 +7,7 @@
 
 interface Env {
   ASSETS: Fetcher
-  /** 예: https://rink-api.splits.kr:8443 (주소 미정) */
+  /** 예: https://rink-api.splits.kr:2053 */
   API_ORIGIN: string
 }
 

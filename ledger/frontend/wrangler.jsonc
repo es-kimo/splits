@@ -12,10 +12,11 @@
     "run_worker_first": ["/api/*", "/g/*", "/admin", "/admin/*", "/me", "/"]
   },
 
-  // 주소 미정: 아래 두 주소(rink.splits.kr, rink-api.splits.kr)는 임시값이다. 정해지면 함께 바꾼다.
+  // 주소를 바꾸려면 아래 두 곳과 README의 배포 절을 함께 바꾼다.
+  // 백엔드는 reservation(8443)과 같은 인스턴스에 있어서 2053 포트를 쓴다.
   // 공개 주소라 비밀값이 아니다. 로컬에서는 --var 로 덮어쓴다.
   "vars": {
-    "API_ORIGIN": "https://rink-api.splits.kr:8443"
+    "API_ORIGIN": "https://rink-api.splits.kr:2053"
   },
 
   "routes": [{ "pattern": "rink.splits.kr", "custom_domain": true }]
