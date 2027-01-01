@@ -1,0 +1,17 @@
+# Backend
+backend/.gradle/
+backend/build/
+backend/out/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+frontend/.wrangler/
+
+# Secrets
+.env
+certs/
+.env.local
+.env.*.local
+*.log
