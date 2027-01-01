@@ -1,17 +1,37 @@
 #!/usr/bin/env bash
-# 오라클 인스턴스에서 처음 한 번 돌린다: .env 만들기 → 백엔드 띄우기 → 클럽 만들기 → 생성 통로 닫기.
+# 오라클 인스턴스에서 처음 한 번 돌린다: 인증서 준비 → .env 만들기 → 백엔드 띄우기 → 클럽 만들기 → 생성 통로 닫기.
 # 다시 돌려도 이미 끝난 일은 건너뛴다. 이후 배포는 태그를 푸시하면 워크플로가 한다.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 export COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
 CONTAINER=ledger-prod-backend
-CERTS=../reservation/certs
+API_HOST=rink-api.splits.kr
+SHARED_CERTS=../reservation/certs
 
-if [ ! -e "$CERTS/origin.pem" ] || [ ! -e "$CERTS/origin.key" ]; then
-  echo "인증서가 없어요: $CERTS/origin.pem, origin.key"
-  echo "reservation을 먼저 배포했는지 확인해 주세요. 같은 주소(court-api.splits.kr)의 인증서를 같이 써요."
-  exit 1
+SUDO=""
+if [ "$(id -u)" != 0 ]; then SUDO=sudo; fi
+
+# 인증서는 ledger/certs 에 따로 둔다. reservation 인증서가 이 주소까지 덮으면(*.splits.kr) 복사해서 쓴다.
+if ! $SUDO test -e certs/origin.pem || ! $SUDO test -e certs/origin.key; then
+  if $SUDO test -e "$SHARED_CERTS/origin.pem" && $SUDO test -e "$SHARED_CERTS/origin.key" \
+    && $SUDO cat "$SHARED_CERTS/origin.pem" | openssl x509 -noout -checkhost "$API_HOST" | grep -q 'does match'; then
+    $SUDO mkdir -p certs
+    $SUDO cp "$SHARED_CERTS/origin.pem" "$SHARED_CERTS/origin.key" certs/
+    echo "==> reservation 인증서가 $API_HOST 도 덮어서 복사했어요"
+  else
+    echo "$API_HOST 에 쓸 인증서가 없어요."
+    echo "Cloudflare의 SSL/TLS > Origin Server 에서 인증서를 만들어(호스트 이름은 기본값 *.splits.kr, splits.kr 그대로)"
+    echo "인증서를 $(pwd)/certs/origin.pem, 개인 키를 $(pwd)/certs/origin.key 로 저장한 뒤 다시 돌려 주세요."
+    exit 1
+  fi
+fi
+# 컨테이너 사용자(UID 1001)만 읽게 한다.
+$SUDO chown -R 1001:1001 certs
+$SUDO chmod 600 certs/origin.key
+
+if ! getent hosts "$API_HOST" >/dev/null; then
+  echo "주의: $API_HOST 주소가 아직 없어요. Cloudflare DNS에 A 레코드(프록시됨)를 추가해야 화면에서 API가 돼요. 서버 쪽은 계속 진행해요."
 fi
 
 wait_healthy() {

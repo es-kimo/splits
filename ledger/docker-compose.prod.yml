@@ -1,6 +1,5 @@
 # 오라클 인스턴스용. 같은 인스턴스에서 dayuse가 호스트 80/3306 포트를, reservation이 8443 포트를 쓰고 있으므로
-# 여기서는 2053 하나만 연다. Cloudflare가 court-api.splits.kr:2053 으로 들어온 요청을 이 포트로 넘긴다.
-# 주소 이름을 reservation과 같이 쓰는 이유: DNS 레코드와 인증서를 새로 만들지 않아도 된다. 포트로만 구분한다.
+# 여기서는 2053 하나만 연다. Cloudflare가 rink-api.splits.kr:2053 으로 들어온 요청을 이 포트로 넘긴다.
 # 2053은 Cloudflare가 프록시하는 HTTPS 포트 중 하나다. DB 포트는 열지 않는다.
 name: ledger
 
@@ -50,8 +49,9 @@ services:
       # 컨테이너 안은 8443 그대로, 호스트에서만 2053으로 연다.
       - "2053:8443"
     volumes:
-      # reservation이 쓰는 Cloudflare Origin CA 인증서를 같이 쓴다. 주소 이름이 같아서 그대로 맞는다.
-      - ../reservation/certs:/certs:ro
+      # Cloudflare Origin CA 인증서(origin.pem)와 개인 키(origin.key). 저장소에는 넣지 않는다.
+      # reservation과 폴더를 나눠 둔다. 한쪽을 옮기거나 지워도 다른 쪽이 그대로 돈다.
+      - ./certs:/certs:ro
     depends_on:
       mysql:
         condition: service_healthy
