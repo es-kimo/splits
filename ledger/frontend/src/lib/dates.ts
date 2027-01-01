@@ -1,0 +1,108 @@
+/** 날짜와 시각은 모두 한국 시간 기준이고, 기기 시간대에 기대지 않는다. */
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000
+
+interface Ymd {
+  year: number
+  month: number
+  day: number
+}
+
+function parseYmd(date: string): Ymd {
+  const [year, month, day] = date.split('-').map(Number)
+  return { year, month, day }
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+function weekdayOf({ year, month, day }: Ymd): string {
+  return WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]
+}
+
+/** 2027-01-03 → "1월 3일 (일)" */
+export function dateLabel(date: string): string {
+  const ymd = parseYmd(date)
+  return `${ymd.month}월 ${ymd.day}일 (${weekdayOf(ymd)})`
+}
+
+/** 2027-01-03 → "1월 3일" */
+export function shortDateLabel(date: string): string {
+  const { month, day } = parseYmd(date)
+  return `${month}월 ${day}일`
+}
+
+/** 시트의 열 이름. 2027-01-03, 10:30 → "1월3일(10:30)" */
+export function columnLabel(date: string, startTime: string): string {
+  const { month, day } = parseYmd(date)
+  return `${month}월${day}일(${startTime})`
+}
+
+/** 2027-01-03 → "2027-01" */
+export function monthKey(date: string): string {
+  return date.slice(0, 7)
+}
+
+/** "2027-01" → "2027년 1월" */
+export function monthLabel(month: string): string {
+  const [year, value] = month.split('-').map(Number)
+  return `${year}년 ${value}월`
+}
+
+/** "2027-02" → 2027-02-01 ~ 2027-02-28 */
+export function monthRange(month: string): { from: string; to: string } {
+  const [year, value] = month.split('-').map(Number)
+  const last = new Date(Date.UTC(year, value, 0)).getUTCDate()
+  return { from: `${month}-01`, to: `${month}-${pad(last)}` }
+}
+
+/** 지금이 한국 날짜로 며칠인지. */
+export function todayInKst(nowMs: number): string {
+  const kst = new Date(nowMs + KST_OFFSET_MS)
+  return `${kst.getUTCFullYear()}-${pad(kst.getUTCMonth() + 1)}-${pad(kst.getUTCDate())}`
+}
+
+/** ISO 시각 → 한국 시간 "10:12". 읽을 수 없으면 빈 글. */
+export function clockLabel(iso: string): string {
+  const parsed = Date.parse(iso)
+  if (Number.isNaN(parsed)) return ''
+  const kst = new Date(parsed + KST_OFFSET_MS)
+  return `${pad(kst.getUTCHours())}:${pad(kst.getUTCMinutes())}`
+}
+
+/** ISO 시각 → "1월 3일 10:12" */
+export function stampLabel(iso: string): string {
+  const parsed = Date.parse(iso)
+  if (Number.isNaN(parsed)) return ''
+  const kst = new Date(parsed + KST_OFFSET_MS)
+  return `${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일 ${pad(kst.getUTCHours())}:${pad(kst.getUTCMinutes())}`
+}
+
+/** 체크인은 시작 1시간 전에 열린다. */
+export const OPEN_BEFORE_MINUTES = 60
+
+/**
+ * 체크인이 열리는 때를 말로. 2027-01-03, 10:30 → "1월 3일 9시 30분".
+ * 자정을 넘겨 앞당겨지면 날짜도 하루 앞이다.
+ */
+export function openLabel(date: string, startTime: string): string {
+  const { year, month, day } = parseYmd(date)
+  const [hour, minute] = startTime.split(':').map(Number)
+  const opens = new Date(Date.UTC(year, month - 1, day, hour, minute - OPEN_BEFORE_MINUTES))
+  const clock = opens.getUTCMinutes() === 0 ? `${opens.getUTCHours()}시` : `${opens.getUTCHours()}시 ${opens.getUTCMinutes()}분`
+  return `${opens.getUTCMonth() + 1}월 ${opens.getUTCDate()}일 ${clock}`
+}
+
+/** 날짜가 있는 줄을 달마다 묶는다. 받은 순서를 그대로 지킨다. */
+export function groupByMonth<T extends { date: string }>(items: T[]): { month: string; items: T[] }[] {
+  const groups: { month: string; items: T[] }[] = []
+  for (const item of items) {
+    const month = monthKey(item.date)
+    const last = groups[groups.length - 1]
+    if (last && last.month === month) last.items.push(item)
+    else groups.push({ month, items: [item] })
+  }
+  return groups
+}

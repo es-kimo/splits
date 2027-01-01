@@ -1,0 +1,23 @@
+{
+  "name": "splits-ledger",
+  "compatibility_date": "2026-09-21",
+  "main": "./worker/index.ts",
+
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // /g/토큰 같은 화면 경로는 파일이 없으므로 index.html을 내려준다.
+    "not_found_handling": "single-page-application",
+    // API 프록시와 화면 경로는 Worker를 먼저 태워 보안 헤더를 붙인다.
+    "run_worker_first": ["/api/*", "/g/*", "/admin", "/admin/*", "/me", "/"]
+  },
+
+  // 백엔드는 지금 reservation과 같은 인스턴스에 있어서 2053 포트를 쓴다(8443은 reservation).
+  // 주소 이름은 따로 둔다. 어느 한쪽 서버를 옮길 때 DNS 레코드만 바꾸면 된다.
+  // 공개 주소라 비밀값이 아니다. 로컬에서는 --var 로 덮어쓴다.
+  "vars": {
+    "API_ORIGIN": "https://rink-api.splits.kr:2053"
+  },
+
+  "routes": [{ "pattern": "rink.splits.kr", "custom_domain": true }]
+}

@@ -1,0 +1,57 @@
+name: ledger-ci
+
+on:
+  pull_request:
+    paths:
+      - "ledger/**"
+      - ".github/workflows/ledger-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ledger/**"
+      - ".github/workflows/ledger-ci.yml"
+
+jobs:
+  backend-test:
+    name: Backend test (Spring Boot)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ledger/backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('ledger/backend/**/*.gradle*', 'ledger/backend/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - run: ./gradlew test --no-daemon
+
+  frontend-build:
+    name: Frontend test and build (Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ledger/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ledger/frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build

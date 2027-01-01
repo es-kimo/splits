@@ -1,0 +1,30 @@
+import { Nav } from '@es-kimo/design-system'
+import { CalendarIcon, HouseIcon, SettingsIcon, UsersIcon } from '@es-kimo/design-system/icons'
+import { Link } from 'react-router-dom'
+
+export type AdminTab = 'board' | 'sessions' | 'people' | 'settings'
+
+const TABS = [
+  { id: 'board', to: '/admin', label: '현황', Icon: HouseIcon },
+  { id: 'sessions', to: '/admin/sessions', label: '회차', Icon: CalendarIcon },
+  { id: 'people', to: '/admin/people', label: '사람', Icon: UsersIcon },
+  { id: 'settings', to: '/admin/settings', label: '설정', Icon: SettingsIcon },
+] as const
+
+/** 임원 화면의 하단 탭. 발 자리에 둔다. */
+export function AdminTabs({ current }: { current: AdminTab }) {
+  return (
+    <Nav.Root aria-label="임원 메뉴" className="screen-nav">
+      <Nav.List>
+        {TABS.map(({ id, to, label, Icon }) => (
+          <Nav.Item key={id}>
+            <Nav.Link render={<Link to={to} />} current={id === current}>
+              <Icon />
+              {label}
+            </Nav.Link>
+          </Nav.Item>
+        ))}
+      </Nav.List>
+    </Nav.Root>
+  )
+}
