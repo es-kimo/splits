@@ -146,55 +146,50 @@ curl -s -X POST http://localhost:8091/api/v1/bootstrap/clubs -H 'Content-Type: a
 
 ## 배포
 
-`reservation`과 같은 오라클 인스턴스, 같은 Cloudflare 영역(`splits.kr`)에 올려요.
+`reservation`과 같은 오라클 인스턴스에 올려요. 서버 쪽 주소 이름과 인증서도 `reservation` 것을 같이 쓰고, 포트로만 구분해요.
 
 | 주소 | 역할 | 어디서 |
 |---|---|---|
 | `rink.splits.kr` | 화면 + `/api` 프록시 | Cloudflare Worker (`frontend/wrangler.jsonc`) |
-| `rink-api.splits.kr` | 백엔드 | 오라클 인스턴스의 2053 포트, Cloudflare 프록시 경유 |
+| `court-api.splits.kr:2053` | 백엔드 | 오라클 인스턴스의 2053 포트, Cloudflare 프록시 경유 |
 
-- 8443은 `reservation`이 쓰고 있어서 2053을 써요. Cloudflare가 프록시하는 HTTPS 포트 중 하나예요.
-- 주소를 바꾸려면 `frontend/wrangler.jsonc`의 두 곳과 아래 DNS 이름을 함께 바꿔요.
+- 브라우저는 `rink.splits.kr`만 불러요. 백엔드 주소는 Worker만 부르므로 이름이 `court-api`여도 사용자에게 보이지 않아요.
+- 이름을 같이 쓰면 DNS 레코드와 인증서를 새로 만들지 않아도 돼요. Cloudflare는 프록시하는 이름으로 들어온 요청을 같은 포트 번호로 서버에 넘겨요. 2053은 Cloudflare가 프록시하는 HTTPS 포트 중 하나예요(8443은 `reservation`이 써요).
+- `rink.splits.kr`은 프런트를 처음 배포할 때 Cloudflare에 자동으로 만들어져요.
 - MySQL은 메모리를 작게 잡았어요(`docker-compose.prod.yml`). 백엔드와 합쳐 500MB쯤 써요.
 
 ### 처음 한 번 (사람이 직접)
 
-1. Cloudflare DNS에 A 레코드 `rink-api` → 인스턴스 공인 IP를 **프록시됨**으로 추가해요.
-2. 오라클 콘솔의 보안 목록에 수신 규칙(TCP 2053)을 추가해요.
-3. 인스턴스에서 환경 파일을 만들어 채워요.
+`reservation`이 이미 배포돼 있어야 해요(인증서, 저장소 비밀값, Cloudflare 설정을 같이 써요).
+
+1. 오라클 콘솔에서 인스턴스의 보안 목록에 수신 규칙을 추가해요: 소스 `0.0.0.0/0`, 프로토콜 TCP, 대상 포트 `2053`. `reservation`의 8443 규칙과 같은 자리에 같은 모양으로 넣으면 돼요.
+2. 이 코드가 `main`에 들어간 뒤, 인스턴스에서 코드를 받고 스크립트를 돌려요. 클럽 이름과 임원 PIN을 물어봐요.
 
    ```bash
-   cd ~/splits/ledger && cp env.example .env
-   ```
-
-4. 인증서를 `certs/origin.pem`, 개인 키를 `certs/origin.key`로 두고, 컨테이너 사용자(UID 1001)만 읽게 해요. `reservation`에서 만든 Cloudflare Origin CA 인증서가 `*.splits.kr`을 덮으면 그대로 복사해도 돼요. 아니면 `rink-api.splits.kr`용으로 새로 만들어요.
-
-   ```bash
-   sudo cp -r ~/splits/reservation/certs ~/splits/ledger/certs
+   cd ~/splits && git fetch origin && git checkout --force origin/main
    ```
 
    ```bash
-   sudo chown -R 1001:1001 certs && sudo chmod 600 certs/origin.key
+   ./ledger/scripts/server-setup.sh
    ```
 
-5. 백엔드를 띄워요.
-
-   ```bash
-   docker compose -f docker-compose.prod.yml up -d --build
-   ```
-
-6. 클럽을 만들고, `.env`의 `BOOTSTRAP_SECRET`을 비운 뒤 백엔드를 다시 띄워 엔드포인트를 닫아요. 응답의 `accessToken`이 참석자용 링크(`https://rink.splits.kr/g/<accessToken>`)에 들어가요.
-
-   ```bash
-   curl -s -X POST https://rink-api.splits.kr:2053/api/v1/bootstrap/clubs -H 'Content-Type: application/json' -H 'X-Bootstrap-Secret: <BOOTSTRAP_SECRET 값>' -d '{"name":"<클럽 이름>","adminPin":"<PIN>"}' -w '\n%{http_code} %{content_type}\n'
-   ```
-
-GitHub 저장소 비밀값(`ORACLE_HOST`, `ORACLE_USERNAME`, `ORACLE_SSH_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`)은 `reservation`과 같은 것을 써요.
+   스크립트가 하는 일: 비밀값을 난수로 채운 `.env` 만들기 → 백엔드 띄우기 → 클럽 만들기 → 클럽 생성 통로 닫기. 끝에 참석자용 링크를 보여줘요. 중간에 실패해도 다시 돌리면 이어서 해요.
+3. GitHub의 Actions 탭에서 `ledger-deploy`를 골라 **Run workflow**를 눌러요. 프런트가 `rink.splits.kr`에 올라가요.
 
 ### 이후
 
-`ledger-v0.1.0` 같은 태그를 푸시하면 `.github/workflows/ledger-deploy.yml`이 백엔드와 프런트를 올려요.
+`ledger-v0.1.0` 같은 태그를 푸시하거나 Actions 탭에서 `ledger-deploy`를 실행하면 백엔드와 프런트가 올라가요. 서버에 들어갈 일은 없어요.
 이 워크플로는 `reservation` 배포와 같은 줄에 서요. 둘이 인스턴스의 같은 체크아웃(`~/splits`)을 바꾸기 때문이에요.
+
+### 잘 안 될 때
+
+- 스크립트가 "인증서가 없어요"라고 하면 `~/splits/reservation/certs`에 `origin.pem`과 `origin.key`가 있는지 봐요.
+- 스크립트는 끝났는데 `rink.splits.kr`에서 API가 안 되면(522나 시간 초과) 1번 규칙을 다시 봐요. 서버 안에서는 `docker exec ledger-prod-backend curl -sk https://localhost:8443/api/v1/health`로 확인해요.
+- 참석자용 링크를 잃어버리면 인스턴스에서 다시 볼 수 있어요.
+
+  ```bash
+  cd ~/splits/ledger && docker compose -f docker-compose.prod.yml exec mysql sh -c 'MYSQL_PWD=$MYSQL_PASSWORD mysql -u$MYSQL_USER -N $MYSQL_DATABASE -e "select access_token from club"'
+  ```
 
 ### 운영을 시작하기 전에
 

@@ -31,11 +31,15 @@ jobs:
             git fetch origin --tags
             git checkout --force "${{ github.sha }}"
             cd ledger
+            if [ ! -f .env ]; then
+              echo "처음 배포라면 인스턴스에서 ledger/scripts/server-setup.sh 를 먼저 돌려 주세요."
+              exit 1
+            fi
             docker compose -f docker-compose.prod.yml up -d --build backend
             docker image prune -f
             echo "==> 백엔드 기동 대기"
             for i in $(seq 1 30); do
-              # 컨테이너 안에서는 인증서 이름(rink-api.splits.kr)이 localhost와 달라 검증을 끈다.
+              # 컨테이너 안에서는 인증서 이름(court-api.splits.kr)이 localhost와 달라 검증을 끈다.
               if docker exec ledger-prod-backend curl -fsSk https://localhost:8443/api/v1/health >/dev/null 2>&1; then
                 echo "==> 정상 응답"
                 exit 0

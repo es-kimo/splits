@@ -7,7 +7,7 @@
 
 interface Env {
   ASSETS: Fetcher
-  /** 예: https://rink-api.splits.kr:2053 */
+  /** 예: https://court-api.splits.kr:2053 */
   API_ORIGIN: string
 }
 
