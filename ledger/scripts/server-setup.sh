@@ -77,9 +77,14 @@ if [ -z "$secret" ]; then
   exit 0
 fi
 
-read -r -p "클럽 이름: " club_name
-read -r -s -p "임원 PIN (4자 이상, 화면에 보이지 않아요): " admin_pin
-echo
+read -r -p "클럽 이름 (한글도 돼요, 나중에 설정에서 바꿀 수 있어요): " club_name
+# 임원 화면은 휴대폰에서 숫자 자판으로 PIN을 받는다. 글자가 섞이면 들어갈 수 없으므로 여기서 막는다.
+while true; do
+  read -r -s -p "임원 PIN (숫자 4~8자리, 화면에 보이지 않아요. 나중에 설정에서 바꿀 수 있어요): " admin_pin
+  echo
+  if [[ "$admin_pin" =~ ^[0-9]{4,8}$ ]]; then break; fi
+  echo "숫자 4~8자리로 적어 주세요."
+done
 
 body=$(printf '{"name":"%s","adminPin":"%s"}' "$(escape "$club_name")" "$(escape "$admin_pin")")
 response=$(docker exec -i "$CONTAINER" curl -sSk -X POST https://localhost:8443/api/v1/bootstrap/clubs \
