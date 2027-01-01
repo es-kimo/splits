@@ -31,6 +31,10 @@ object Kst {
 
     fun hourMinute(time: LocalTime): String = time.format(HOUR_MINUTE)
 
+    /** 장부에 쓰는 날짜 표기. 예: 1월 3일 (일) */
+    fun dayLabel(date: LocalDate): String =
+        "${date.monthValue}월 ${date.dayOfMonth}일 (${WEEKDAYS.getValue(date.dayOfWeek)})"
+
     /** 기록에 남길 때 쓰는 짧은 표기. 예: 1/3(일) 10:30 */
     fun sessionLabel(date: LocalDate, time: LocalTime): String =
         "${date.monthValue}/${date.dayOfMonth}(${WEEKDAYS.getValue(date.dayOfWeek)}) ${hourMinute(time)}"

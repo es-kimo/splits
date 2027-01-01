@@ -6,7 +6,18 @@ const first: Session = { id: 11, date: '2027-01-03', startTime: '10:30', place: 
 const second: Session = { id: 12, date: '2027-01-17', startTime: '07:30', place: null, state: 'SCHEDULED', headcount: 0 }
 
 function attendance(id: number, name: string, companions = 0): Attendance {
-  return { id, personId: id, name, note: null, companions, source: 'SELF', checkedInAt: '2027-01-03T10:05:00+09:00' }
+  return {
+    id,
+    personId: id,
+    name,
+    note: null,
+    companions,
+    source: 'SELF',
+    checkedInAt: '2027-01-03T10:05:00+09:00',
+    amount: 12000 * (companions + 1),
+    rateKind: 'GUEST',
+    overrideReason: null,
+  }
 }
 
 describe('회차 명단 글', () => {

@@ -7,6 +7,7 @@ import { CheckinPage } from './pages/CheckinPage'
 import { JoinPage } from './pages/JoinPage'
 import { MePage } from './pages/MePage'
 import { CurrentBoardPage, SessionBoardPage } from './pages/admin/BoardPage'
+import { LedgerPage } from './pages/admin/LedgerPage'
 import { PeoplePage } from './pages/admin/PeoplePage'
 import { SessionsPage } from './pages/admin/SessionsPage'
 import { SettingsPage } from './pages/admin/SettingsPage'
@@ -23,6 +24,7 @@ function Admin() {
         <Route path="sessions" element={<SessionsPage />} />
         <Route path="sessions/:id" element={<SessionBoardPage />} />
         <Route path="people" element={<PeoplePage />} />
+        <Route path="ledger" element={<LedgerPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>

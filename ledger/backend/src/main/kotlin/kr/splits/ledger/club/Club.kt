@@ -33,6 +33,17 @@ class Club(
     @Column
     var account: String? = null,
 
+    /** 총무 PIN. 없으면 임원 PIN이 돈 권한까지 가진다. */
+    @Column(name = "treasurer_pin_hash")
+    var treasurerPinHash: String? = null,
+
+    @Column(name = "annual_fee", nullable = false)
+    var annualFee: Int = 30_000,
+
+    /** 정회원 기간이 지난 뒤: KEEP(정회원가 유지) 또는 GUEST(비회원가). */
+    @Column(name = "lapse_policy", nullable = false)
+    var lapsePolicy: String = "KEEP",
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     var id: Long = 0,

@@ -36,6 +36,10 @@ class Person(
     @Column(name = "merged_into_id")
     var mergedIntoId: Long? = null,
 
+    /** 대신 내는 사람. 이 사람의 요금과 입금은 그 사람 계정으로 모인다. */
+    @Column(name = "payer_id")
+    var payerId: Long? = null,
+
     @Column(name = "created_by", nullable = false)
     var createdBy: String,
 
@@ -72,6 +76,10 @@ interface PersonRepository : JpaRepository<Person, Long> {
     ): List<Person>
 
     fun findByClubIdAndNameKeyAndMergedIntoIdIsNull(clubId: Long, nameKey: String): List<Person>
+
+    fun findByClubIdAndMergedIntoIdIsNull(clubId: Long): List<Person>
+
+    fun findByPayerId(payerId: Long): List<Person>
 
     fun countByClubIdAndCreatedByAndCreatedAtGreaterThanEqual(clubId: Long, createdBy: String, since: LocalDateTime): Long
 }

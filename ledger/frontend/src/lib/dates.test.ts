@@ -1,18 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addDays,
   clockLabel,
   columnLabel,
   dateLabel,
+  dottedDate,
   groupByMonth,
+  isDate,
   longDateLabel,
   monthKey,
   monthLabel,
   monthRange,
   openLabel,
+  periodLabel,
   shortDateLabel,
   stampLabel,
   tableDateLabel,
   todayInKst,
+  yearEnd,
 } from './dates'
 
 describe('날짜 표기', () => {
@@ -74,5 +79,47 @@ describe('달마다 묶기', () => {
       ['2027-02', 1],
       ['2027-01', 2],
     ])
+  })
+})
+
+describe('날짜 칸', () => {
+  it('실제로 있는 날짜만 받는다', () => {
+    expect(isDate('2027-01-03')).toBe(true)
+    expect(isDate('2028-02-29')).toBe(true)
+    expect(isDate('2027-02-29')).toBe(false)
+    expect(isDate('2027-13-01')).toBe(false)
+    expect(isDate('2027-1-3')).toBe(false)
+    expect(isDate('')).toBe(false)
+  })
+})
+
+describe('날짜 더하기', () => {
+  it('달과 해를 넘긴다', () => {
+    expect(addDays('2027-01-03', -1)).toBe('2027-01-02')
+    expect(addDays('2027-01-01', -1)).toBe('2026-12-31')
+    expect(addDays('2027-01-31', 1)).toBe('2027-02-01')
+  })
+})
+
+describe('정회원 기간의 기본 끝', () => {
+  it('시작일에서 1년 뒤 하루 전', () => {
+    expect(yearEnd('2027-01-03')).toBe('2028-01-02')
+    expect(yearEnd('2027-01-01')).toBe('2027-12-31')
+    expect(yearEnd('2027-03-01')).toBe('2028-02-29')
+  })
+
+  it('윤일에 시작하면 다음 해 2월 말에 끝난다', () => {
+    expect(yearEnd('2028-02-29')).toBe('2029-02-28')
+  })
+})
+
+describe('기간 표기', () => {
+  it('해까지 짧게 쓴다', () => {
+    expect(dottedDate('2027-01-03')).toBe('2027. 1. 3.')
+    expect(periodLabel('2027-01-03', '2028-01-02')).toBe('2027. 1. 3. ~ 2028. 1. 2.')
+  })
+
+  it('끝이 없으면 "부터"', () => {
+    expect(periodLabel('2027-01-03', null)).toBe('2027. 1. 3.부터')
   })
 })

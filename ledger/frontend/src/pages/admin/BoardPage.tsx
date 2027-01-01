@@ -1,4 +1,4 @@
-import { Badge, Button, EmptyState, Input, Menu, Separator, Skeleton, Table, Toolbar, Tooltip } from '@es-kimo/design-system'
+import { Badge, Button, EmptyState, Field, Input, Menu, Separator, Skeleton, Table, Toolbar, Tooltip } from '@es-kimo/design-system'
 import { CalendarIcon, CopyIcon, EllipsisIcon, SearchIcon, XIcon } from '@es-kimo/design-system/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -14,8 +14,10 @@ import { api, errorMessage, serverNow } from '../../lib/api'
 import { copyText } from '../../lib/clipboard'
 import { clockLabel, stampLabel, todayInKst } from '../../lib/dates'
 import { boardText } from '../../lib/exportText'
+import { parseWon, rateKindLabel, won } from '../../lib/money'
 import { keys, useAdminPeople, useBoard, useSessions } from '../../lib/queries'
 import { cleanName, normalizeQuery, sameName } from '../../lib/search'
+import { useSession } from '../../lib/session'
 import { companionsLabel, pickCurrentSession, sessionMeta, sessionTitle, stateLabel } from '../../lib/sessionText'
 import type { Attendance, Board, SessionState } from '../../lib/types'
 import { useWide } from '../../lib/viewport'
@@ -268,7 +270,7 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
 
   if (wide) {
     const officer = attendances.filter((attendance) => attendance.source === 'OFFICER').length
-    const withCompanions = attendances.filter((attendance) => attendance.companions > 0).length
+    const custom = attendances.filter((attendance) => attendance.rateKind === 'OVERRIDE').length
     const key = normalizeQuery(filter)
     const shown = key
       ? attendances.filter((attendance) => normalizeQuery(`${attendance.name}${attendance.note ?? ''}`).includes(key))
@@ -293,15 +295,15 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
             <p className="screen-label">체크인</p>
             <p className="screen-figure">{data ? `${attendances.length}명` : wait}</p>
             <div className="screen-summary-foot">
-              {data ? `직접 ${attendances.length - officer}명 · 임원 입력 ${officer}명` : wait}
+              {data ? `직접 ${attendances.length - officer}명 · 임원 입력 ${officer}명 · 동반 ${companions}명` : wait}
             </div>
           </div>
           <Separator.Root orientation="vertical" />
           <div>
-            <p className="screen-label">동반</p>
-            <p className="screen-figure">{data ? `${companions}명` : wait}</p>
+            <p className="screen-label">받을 돈</p>
+            <p className="screen-figure">{data ? won(data.expectedTotal) : wait}</p>
             <div className="screen-summary-foot">
-              {data ? (withCompanions > 0 ? `${withCompanions}명이 같이 온 사람을 적었어요.` : '같이 온 사람이 없어요.') : wait}
+              {data ? (custom > 0 ? `${custom}명은 금액을 직접 정했어요.` : '이 회차에 매겨진 요금을 모두 더했어요.') : wait}
             </div>
           </div>
         </div>
@@ -337,7 +339,8 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
                 <Table.ColumnHeader>체크인</Table.ColumnHeader>
                 <Table.ColumnHeader>넣은 사람</Table.ColumnHeader>
                 <Table.ColumnHeader align="end">동반</Table.ColumnHeader>
-                <Table.ColumnHeader align="end">인원</Table.ColumnHeader>
+                <Table.ColumnHeader>요금</Table.ColumnHeader>
+                <Table.ColumnHeader align="end">금액</Table.ColumnHeader>
               </Table.Row>
             </Table.Header>
             <Table.Body>
@@ -350,7 +353,8 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
                   <Table.Cell>{clockLabel(attendance.checkedInAt)}</Table.Cell>
                   <Table.Cell>{attendance.source === 'OFFICER' ? '임원' : '본인'}</Table.Cell>
                   <Table.Cell align="end">{attendance.companions > 0 ? `${attendance.companions}명` : ''}</Table.Cell>
-                  <Table.Cell numeric>{attendance.companions + 1}명</Table.Cell>
+                  <Table.Cell>{rateKindLabel(attendance.rateKind)}</Table.Cell>
+                  <Table.Cell numeric>{won(attendance.amount)}</Table.Cell>
                 </Table.Row>
               ))}
             </Table.Body>
@@ -377,6 +381,7 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
               ? `체크인 ${attendances.length}명 · 동반 ${companions}명${current.place ? ` · ${current.place}` : ''}`
               : wait}
           </div>
+          <div className="screen-summary-foot app-summary-more">{data ? `받을 돈 ${won(data.expectedTotal)}` : wait}</div>
           <div className="screen-actions app-gap">
             <Button.Root variant="soft" size="lg" disabled={!data} onClick={() => setAdding(true)}>
               사람 추가
@@ -410,13 +415,18 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
                   {attendance.source === 'OFFICER' && <Badge.Root size="sm">임원 입력</Badge.Root>}
                 </div>
                 <div className="screen-row-meta">
-                  {/* 오른쪽 숫자가 1명보다 클 때 왜 그런지를 메타가 말한다. */}
-                  {[attendance.note, clockLabel(attendance.checkedInAt), companionsLabel(attendance.companions)]
+                  {/* 오른쪽 금액이 왜 그만큼인지를 메타가 말한다. */}
+                  {[
+                    attendance.note,
+                    clockLabel(attendance.checkedInAt),
+                    rateKindLabel(attendance.rateKind),
+                    companionsLabel(attendance.companions),
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </div>
               </div>
-              <div className="screen-amount">{attendance.companions + 1}명</div>
+              <div className="screen-amount">{won(attendance.amount)}</div>
             </button>
           ))}
         </div>
@@ -571,10 +581,15 @@ interface AttendanceSheetProps {
   onChanged: (board: Board) => void
 }
 
-/** 출석 한 줄: 같이 온 사람 수를 고치거나 출석을 취소한다. */
+/** 출석 한 줄: 같이 온 사람 수를 고치거나 출석을 취소한다. 총무는 이 출석의 금액만 따로 정할 수 있다. */
 function AttendanceSheet({ attendance, sessionId, onClose, onChanged }: AttendanceSheetProps) {
   const toast = useToast()
+  const wide = useWide()
+  const treasurer = useSession().adminRole === 'TREASURER'
   const [draft, setDraft] = useState(0)
+  const [overriding, setOverriding] = useState(false)
+  const [amountText, setAmountText] = useState('')
+  const [reason, setReason] = useState('')
   // 닫히는 동안에도 글이 남아 있게 마지막으로 연 줄을 기억한다.
   const [shown, setShown] = useState<Attendance | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -583,6 +598,7 @@ function AttendanceSheet({ attendance, sessionId, onClose, onChanged }: Attendan
     if (!attendance) return
     setShown(attendance)
     setDraft(attendance.companions)
+    setOverriding(false)
   }, [attendance])
 
   const save = useMutation({
@@ -603,6 +619,70 @@ function AttendanceSheet({ attendance, sessionId, onClose, onChanged }: Attendan
     },
     onError: (error) => toast(errorMessage(error)),
   })
+
+  const override = useMutation({
+    mutationFn: (input: { amount: number; reason: string } | null) =>
+      input
+        ? api.setOverride(sessionId, (shown as Attendance).id, input)
+        : api.clearOverride(sessionId, (shown as Attendance).id),
+    onSuccess: (next, input) => {
+      onChanged(next)
+      onClose()
+      toast(input ? `${shown?.name} 님은 이번만 ${won(input.amount)}으로 정했어요.` : '원래 요금으로 돌렸어요.')
+    },
+    onError: (error) => toast(errorMessage(error)),
+  })
+  const startOverride = () => {
+    setAmountText(shown ? String(shown.amount) : '')
+    setReason(shown?.overrideReason ?? '')
+    setOverriding(true)
+  }
+
+  if (overriding && shown) {
+    const amount = parseWon(amountText)
+    const why = amount === null ? '금액을 적어 주세요' : !reason.trim() ? '사유를 적어 주세요' : null
+    return (
+      <EdgeSheet
+        open={attendance !== null}
+        onOpenChange={(open) => !open && onClose()}
+        title="이번만 금액 정하기"
+        description={`${shown.name} 님의 이번 출석만 바꿔요. 적은 금액이 같이 온 사람 몫까지 든 전부예요.`}
+        footer={
+          <>
+            <FootButton variant="soft" tone="neutral" onClick={() => setOverriding(false)}>
+              돌아가기
+            </FootButton>
+            <FootButton
+              disabled={why !== null}
+              focusableWhenDisabled
+              loading={override.isPending}
+              onClick={() => amount !== null && override.mutate({ amount, reason: reason.trim() })}
+            >
+              {why ?? `${won(amount as number)}으로 정하기`}
+            </FootButton>
+          </>
+        }
+      >
+        <div className={wide ? 'pc-sheet-form' : 'app-stack app-gap'}>
+          <Field.Root>
+            <Field.Label>이번에 낼 금액</Field.Label>
+            <Input.Root
+              inputMode="numeric"
+              autoComplete="off"
+              value={amountText}
+              onValueChange={(value) => setAmountText(value)}
+            />
+            <Field.Description>받지 않으면 0을 적어 주세요.</Field.Description>
+          </Field.Root>
+          <Field.Root>
+            <Field.Label>사유</Field.Label>
+            <Input.Root value={reason} onValueChange={(value) => setReason(value)} maxLength={100} autoComplete="off" />
+            <Field.Description>변경 기록과 장부에 남아요.</Field.Description>
+          </Field.Root>
+        </div>
+      </EdgeSheet>
+    )
+  }
 
   return (
     <>
@@ -642,7 +722,44 @@ function AttendanceSheet({ attendance, sessionId, onClose, onChanged }: Attendan
           <dd>
             <CompanionStepper value={draft} onChange={setDraft} />
           </dd>
+          {shown && (
+            <>
+              <dt>요금</dt>
+              <dd>{rateKindLabel(shown.rateKind)}</dd>
+              {shown.overrideReason && (
+                <>
+                  <dt>직접 정한 사유</dt>
+                  <dd>{shown.overrideReason}</dd>
+                </>
+              )}
+              <dt data-total>이번에 낼 금액</dt>
+              <dd data-total>{won(shown.amount)}</dd>
+            </>
+          )}
         </dl>
+        {draft !== shown?.companions && (
+          <p className="app-note app-gap">같이 온 사람 수를 고치면 금액도 다시 매겨요.</p>
+        )}
+        {treasurer && shown && (
+          <div className="screen-links app-gap">
+            <button type="button" className="screen-link screen-link-action" onClick={startOverride}>
+              {shown.rateKind === 'OVERRIDE' ? '직접 정한 금액 고치기' : '이번만 금액 정하기'}
+            </button>
+            {shown.rateKind === 'OVERRIDE' && (
+              <>
+                <Separator.Root orientation="vertical" />
+                <button
+                  type="button"
+                  className="screen-link screen-link-action"
+                  disabled={override.isPending}
+                  onClick={() => override.mutate(null)}
+                >
+                  원래대로
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </EdgeSheet>
       {/* 발의 왼쪽은 다른 시트에서 "그만두기" 자리라 잘못 누르기 쉽다. 한 번 더 묻는다. */}
       <ConfirmDialog

@@ -6,6 +6,7 @@ import { Head, Notice } from '../components/Screen'
 import { PcHead, Shell } from '../components/Shell'
 import { api, errorMessage, hasCode, serverNow } from '../lib/api'
 import { dateLabel, groupByMonth, monthLabel, shortDateLabel, tableDateLabel, todayInKst } from '../lib/dates'
+import { won } from '../lib/money'
 import { keys } from '../lib/queries'
 import { session, useSession } from '../lib/session'
 import { companionsLabel, sessionMeta } from '../lib/sessionText'
@@ -77,6 +78,7 @@ export function MePage() {
                   <Table.ColumnHeader>시작</Table.ColumnHeader>
                   <Table.ColumnHeader>장소</Table.ColumnHeader>
                   <Table.ColumnHeader align="end">같이 온 사람</Table.ColumnHeader>
+                  <Table.ColumnHeader align="end">금액</Table.ColumnHeader>
                 </Table.Row>
               </Table.Header>
               <Table.Body>
@@ -86,6 +88,7 @@ export function MePage() {
                     <Table.Cell>{item.startTime}</Table.Cell>
                     <Table.Cell>{item.place}</Table.Cell>
                     <Table.Cell align="end">{item.companions > 0 ? `${item.companions}명` : ''}</Table.Cell>
+                    <Table.Cell numeric>{won(item.amount)}</Table.Cell>
                   </Table.Row>
                 ))}
               </Table.Body>
@@ -119,9 +122,11 @@ export function MePage() {
                 <div key={item.sessionId} className="screen-row">
                   <div className="screen-row-main">
                     <div className="screen-row-title">{dateLabel(item.date)}</div>
-                    <div className="screen-row-meta">{sessionMeta(item)}</div>
+                    <div className="screen-row-meta">
+                      {[sessionMeta(item), companionsLabel(item.companions)].filter(Boolean).join(' · ')}
+                    </div>
                   </div>
-                  {item.companions > 0 && <div className="app-note">{companionsLabel(item.companions)}</div>}
+                  <div className="screen-amount">{won(item.amount)}</div>
                 </div>
               ))}
             </div>

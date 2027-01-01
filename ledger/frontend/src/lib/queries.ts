@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, api } from './api'
+import { ApiError, api, type LedgerFilter } from './api'
 import { canSearch, normalizeQuery } from './search'
 import type { Board } from './types'
 
@@ -14,6 +14,16 @@ export const keys = {
   people: (q: string) => ['admin', 'people', q] as const,
   allPeople: ['admin', 'people'] as const,
   settings: ['admin', 'settings'] as const,
+  adminMe: ['admin', 'me'] as const,
+  money: (personId: number) => ['admin', 'money', personId] as const,
+  allMoney: ['admin', 'money'] as const,
+  ledger: ['admin', 'ledger'] as const,
+  ledgerAccounts: (filter: LedgerFilter) => ['admin', 'ledger', 'accounts', filter] as const,
+  statement: (personId: number) => ['admin', 'ledger', 'statement', personId] as const,
+  bank: ['admin', 'bank'] as const,
+  bankTx: (status: 'pending' | 'all', month: string | null) => ['admin', 'bank', 'tx', status, month] as const,
+  bankSummary: (month: string | null) => ['admin', 'bank', 'summary', month] as const,
+  boards: ['admin', 'board'] as const,
 }
 
 /** 현황은 3초마다 다시 읽는다. */
@@ -91,6 +101,72 @@ export function useAdminPeople(q: string, enabled = true) {
     queryFn: () => api.getPeople(q.trim() || undefined),
     enabled,
     staleTime: 5_000,
+    retry: retryUnlessRefused,
+  })
+}
+
+/**
+ * 돈에 닿는 것을 바꾼 뒤 부른다. 요금, 정회원 기간, 입금, 조정은 서로 물려 있어서
+ * 장부, 통장, 사람 목록, 돈 설정, 현황을 한꺼번에 다시 읽게 한다.
+ */
+export function useMoneyRefresh(): () => void {
+  const queryClient = useQueryClient()
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: keys.ledger })
+    void queryClient.invalidateQueries({ queryKey: keys.bank })
+    void queryClient.invalidateQueries({ queryKey: keys.allPeople })
+    void queryClient.invalidateQueries({ queryKey: keys.allMoney })
+    // 현황은 버전이 같으면 가진 것을 그대로 쓰니, 가진 것을 버려서 다음에 통째로 다시 받게 한다.
+    queryClient.removeQueries({ queryKey: keys.boards })
+  }
+}
+
+export function usePersonMoney(personId: number | null) {
+  return useQuery({
+    queryKey: keys.money(personId ?? 0),
+    queryFn: () => api.getPersonMoney(personId as number),
+    enabled: personId !== null,
+    staleTime: 0,
+    retry: retryUnlessRefused,
+  })
+}
+
+export function useLedgerAccounts(filter: LedgerFilter) {
+  return useQuery({
+    queryKey: keys.ledgerAccounts(filter),
+    queryFn: () => api.getLedgerAccounts(filter),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    retry: retryUnlessRefused,
+  })
+}
+
+export function useStatement(personId: number | null) {
+  return useQuery({
+    queryKey: keys.statement(personId ?? 0),
+    queryFn: () => api.getStatement(personId as number),
+    enabled: personId !== null,
+    staleTime: 0,
+    retry: retryUnlessRefused,
+  })
+}
+
+export function useBankTx(status: 'pending' | 'all', month: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.bankTx(status, month),
+    queryFn: () => api.getBankTx(status, month ?? undefined),
+    enabled,
+    staleTime: 0,
+    retry: retryUnlessRefused,
+  })
+}
+
+export function useBankSummary(month: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.bankSummary(month),
+    queryFn: () => api.getBankSummary(month ?? undefined),
+    enabled,
+    staleTime: 0,
     retry: retryUnlessRefused,
   })
 }

@@ -7,6 +7,8 @@ import kr.splits.ledger.common.Kst
 import kr.splits.ledger.common.NotFoundException
 import kr.splits.ledger.log.EventLogRepository
 import kr.splits.ledger.log.EventLogger
+import kr.splits.ledger.money.FeeBooks
+import kr.splits.ledger.money.MoneyService
 import kr.splits.ledger.person.Person
 import kr.splits.ledger.person.PersonDto
 import kr.splits.ledger.person.PersonRepository
@@ -37,6 +39,7 @@ class SessionService(
     private val personService: PersonService,
     private val eventLogs: EventLogRepository,
     private val events: EventLogger,
+    private val feeBooks: FeeBooks,
     private val clock: Clock,
 ) {
     // ── 참석자 ────────────────────────────────────────────────────────────
@@ -50,10 +53,15 @@ class SessionService(
         } else {
             null
         }
+        val book = feeBooks.of(club)
+        val date = session?.playDate ?: now.toLocalDate()
+        val prices = book.prices(date)
+        val rate = if (session != null && person != null) book.rate(person.id, date) else null
         return TodayResponse(
             session = session?.let { dto(it, now, headcountOf(it.id)) },
             me = person?.let(PersonDto::of),
             attendance = mine?.let { MyAttendanceDto(it.id, it.companions, Kst.iso(it.createdAt)) },
+            fee = TodayFeeDto(prices.member, prices.guest, rate?.amount, rate?.kind, mine?.let { book.charge(it, date).amount }),
             serverTime = Kst.iso(now),
         )
     }
@@ -92,6 +100,7 @@ class SessionService(
     @Transactional(readOnly = true)
     fun history(club: Club, person: Person): HistoryResponse {
         val mine = attendances.findByPersonIdAndActiveKey(person.id, Attendance.ACTIVE)
+        val book = feeBooks.of(club)
         val byId = sessions.findAllById(mine.map { it.sessionId }).associateBy { it.id }
         val items = mine.mapNotNull { attendance -> byId[attendance.sessionId]?.let { it to attendance } }
             .filter { (session, _) -> session.clubId == club.id }
@@ -103,6 +112,7 @@ class SessionService(
                     Kst.hourMinute(session.startTime),
                     session.place,
                     attendance.companions,
+                    book.charge(attendance, session.playDate).amount,
                 )
             }
         return HistoryResponse(PersonDto.of(person), items)
@@ -235,6 +245,33 @@ class SessionService(
         return board(session)
     }
 
+    /** 이번 출석만 금액을 따로 정한다. 동반 인원까지 포함한 전부다. */
+    @Transactional
+    fun overrideAmount(club: Club, sessionId: Long, attendanceId: Long, request: OverrideRequest): BoardResponse {
+        val session = lock(club, sessionId)
+        val attendance = activeAttendance(session, attendanceId)
+        val amount = MoneyService.validAmount(request.amount ?: throw BadRequestException("금액을 적어 주세요."), "이번 출석")
+        val reason = MoneyService.validReason(request.reason)
+        attendance.overrideAmount = amount
+        attendance.overrideReason = reason
+        touch(session)
+        events.admin(club.id, session.id, "ATTENDANCE_OVERRIDE", "${personLabel(attendance.personId)} 이번만 ${MoneyService.won(amount)} ($reason)")
+        return board(session)
+    }
+
+    @Transactional
+    fun clearOverride(club: Club, sessionId: Long, attendanceId: Long): BoardResponse {
+        val session = lock(club, sessionId)
+        val attendance = activeAttendance(session, attendanceId)
+        if (attendance.overrideAmount != null) {
+            attendance.overrideAmount = null
+            attendance.overrideReason = null
+            touch(session)
+            events.admin(club.id, session.id, "ATTENDANCE_OVERRIDE_CLEAR", "${personLabel(attendance.personId)} 금액을 원래대로")
+        }
+        return board(session)
+    }
+
     @Transactional(readOnly = true)
     fun events(club: Club, sessionId: Long): List<EventDto> {
         val session = find(club, sessionId)
@@ -247,7 +284,11 @@ class SessionService(
     @Transactional(readOnly = true)
     fun peopleWithStats(club: Club, query: String?): List<AdminPersonDto> {
         val stats = attendances.personStats(club.id).associateBy { it.personId }
-        return personService.searchForAdmin(club, query).map { person ->
+        val book = feeBooks.of(club)
+        val today = LocalDate.now(clock)
+        val found = personService.searchForAdmin(club, query)
+        val payers = people.findAllById(found.mapNotNull { it.payerId }.toSet()).associateBy { it.id }
+        return found.map { person ->
             val stat = stats[person.id]
             AdminPersonDto(
                 person.id,
@@ -256,6 +297,11 @@ class SessionService(
                 person.active,
                 stat?.attendCount ?: 0,
                 stat?.lastAttendedOn?.toString(),
+                book.memberState(person.id, today),
+                book.memberUntil(person.id)?.toString(),
+                book.exceptionOn(person.id, today)?.amount,
+                person.payerId,
+                person.payerId?.let { payers[it]?.name },
             )
         }
     }
@@ -317,13 +363,20 @@ class SessionService(
     private fun board(session: RinkSession): BoardResponse {
         val rows = attendances.findBySessionIdAndActiveKeyOrderByCreatedAtAscIdAsc(session.id, Attendance.ACTIVE)
         val byId = people.findAllById(rows.map { it.personId }).associateBy { it.id }
+        val book = feeBooks.of(session.clubId)
+        val charges = rows.associate { it.id to book.charge(it, session.playDate) }
         return BoardResponse(
             session = dto(session, now(), rows.sumOf { it.headcount() }),
             version = session.boardVersion,
             attendances = rows.map {
                 val person = byId[it.personId]
-                AttendanceDto(it.id, it.personId, person?.name ?: "알 수 없음", person?.note, it.companions, it.source, Kst.iso(it.createdAt))
+                val charge = charges.getValue(it.id)
+                AttendanceDto(
+                    it.id, it.personId, person?.name ?: "알 수 없음", person?.note, it.companions, it.source, Kst.iso(it.createdAt),
+                    charge.amount, charge.kind, it.overrideReason,
+                )
             },
+            expectedTotal = charges.values.sumOf { it.amount },
         )
     }
 

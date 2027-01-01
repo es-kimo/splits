@@ -10,6 +10,8 @@ import kr.splits.ledger.person.Person
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.stereotype.Component
+import org.springframework.web.context.request.RequestAttributes
+import org.springframework.web.context.request.RequestContextHolder
 import java.time.Clock
 import java.time.LocalDateTime
 
@@ -56,9 +58,14 @@ class EventLogger(
         save(actor.clubId, sessionId, actor.id, actor.name, type, detail)
     }
 
+    /** 임원이 한 일. 요청에 고른 이름이 같이 왔으면 "임원 홍길동"으로 남긴다. */
     fun admin(clubId: Long, sessionId: Long?, type: String, detail: String) {
-        save(clubId, sessionId, null, ADMIN_NAME, type, detail)
+        val actor = currentActor()?.takeIf { it.clubId == clubId }
+        save(clubId, sessionId, actor?.id, actor?.let { "$ADMIN_NAME ${it.name}" } ?: ADMIN_NAME, type, detail)
     }
+
+    private fun currentActor(): Person? =
+        RequestContextHolder.getRequestAttributes()?.getAttribute(ACTOR_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST) as? Person
 
     private fun save(clubId: Long, sessionId: Long?, actorId: Long?, actorName: String, type: String, detail: String) {
         repository.save(
@@ -76,6 +83,9 @@ class EventLogger(
 
     companion object {
         const val ADMIN_NAME = "임원"
+
+        /** 임원 요청을 보낸 사람. 컨트롤러가 요청에 붙여 둔다. */
+        const val ACTOR_ATTRIBUTE = "ledger.actor"
         private const val MAX_DETAIL = 500
     }
 }

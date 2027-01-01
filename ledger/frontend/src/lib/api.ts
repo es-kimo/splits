@@ -2,28 +2,44 @@ import type { z } from 'zod'
 import { session } from './session'
 import {
   AdminLoginSchema,
+  AdminMeSchema,
   AdminPersonSchema,
+  BankImportResultSchema,
+  BankSummarySchema,
+  BankTxSchema,
   BoardSchema,
   BulkResultSchema,
   ClubSchema,
   EventSchema,
   ExportSchema,
+  LedgerAccountsSchema,
+  LedgerStatementSchema,
   MyAttendancesSchema,
+  PersonMoneySchema,
   PersonSchema,
   SessionSchema,
   SettingsSchema,
   TodaySchema,
+  type AdminLogin,
+  type AdminMe,
   type AdminPerson,
+  type BankImportResult,
+  type BankSummary,
+  type BankTx,
   type Board,
   type BoardEvent,
   type BulkResult,
   type Club,
   type ExportData,
+  type LedgerAccounts,
+  type LedgerStatement,
   type MyAttendances,
   type Person,
+  type PersonMoney,
   type Session,
   type Settings,
   type Today,
+  type TxCategory,
 } from './types'
 
 const BASE = '/api/v1'
@@ -63,6 +79,7 @@ export function serverNow(): number {
 }
 
 interface RequestOptions {
+  /** JSON으로 보낼 것. FormData면 그대로(multipart) 보낸다. */
   body?: unknown
 }
 
@@ -72,14 +89,16 @@ async function send(method: string, path: string, options: RequestOptions = {}):
   if (clubToken) headers['X-Club-Token'] = clubToken
   if (personId !== null) headers['X-Person-Id'] = String(personId)
   if (adminToken) headers['X-Admin-Token'] = adminToken
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+  // 파일은 브라우저가 경계(boundary)를 붙인 Content-Type을 스스로 정한다.
+  const form = options.body instanceof FormData ? options.body : null
+  if (options.body !== undefined && form === null) headers['Content-Type'] = 'application/json'
 
   let response: Response
   try {
     response = await fetch(`${BASE}${path}`, {
       method,
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: form ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
       cache: 'no-store',
     })
   } catch {
@@ -101,7 +120,9 @@ async function send(method: string, path: string, options: RequestOptions = {}):
     // 본문이 JSON이 아니면 기본 문구를 쓴다.
   }
   // 임원 토큰이 만료됐거나 PIN이 바뀌었다. 지우면 PIN 화면으로 돌아간다.
-  if (code === 'ADMIN_TOKEN_INVALID') session.setAdminToken(null)
+  if (code === 'ADMIN_TOKEN_INVALID') session.setAdmin(null)
+  // 총무만 할 수 있는 일을 임원 토큰으로 불렀다. 화면이 알던 권한이 낡았으니 맞춘다.
+  if (code === 'TREASURER_REQUIRED') session.setAdminRole('OFFICER')
   throw new ApiError(response.status, code, message)
 }
 
@@ -120,10 +141,10 @@ async function parseToday(response: Response): Promise<Today> {
   return today
 }
 
-function query(params: Record<string, string | number | undefined>): string {
+function query(params: Record<string, string | number | null | undefined>): string {
   const search = new URLSearchParams()
   Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== '') search.set(key, String(value))
+    if (value !== undefined && value !== null && value !== '') search.set(key, String(value))
   })
   const text = search.toString()
   return text ? `?${text}` : ''
@@ -146,6 +167,37 @@ export interface SettingsInput {
   notice?: string
   account?: string
   newPin?: string
+  // 아래는 총무만 바꿀 수 있다.
+  memberPrice?: number
+  guestPrice?: number
+  /** 요금이 바뀌는 날. 없으면 오늘부터. */
+  priceFrom?: string
+  annualFee?: number
+  lapsePolicy?: 'KEEP' | 'GUEST'
+  newTreasurerPin?: string
+}
+
+export interface MembershipInput {
+  startsOn?: string
+  endsOn?: string
+  fee?: number
+}
+
+export interface ExceptionInput {
+  amount?: number
+  reason?: string
+  startsOn?: string
+  /** null을 보내면 끝을 없앤다. */
+  endsOn?: string | null
+}
+
+export type LedgerFilter = 'due' | 'credit' | 'all'
+
+export interface TxDecision {
+  personId: number | null
+  category: TxCategory
+  /** 같은 적요를 다음부터 같게 처리한다. */
+  remember?: boolean
 }
 
 export const api = {
@@ -181,9 +233,12 @@ export const api = {
   },
 
   // 임원
-  async adminLogin(pin: string): Promise<string> {
-    const result = await parse(await send('POST', '/admin/login', { body: { pin } }), AdminLoginSchema)
-    return result.token
+  async adminLogin(pin: string): Promise<AdminLogin> {
+    return parse(await send('POST', '/admin/login', { body: { pin } }), AdminLoginSchema)
+  },
+
+  async getAdminMe(): Promise<AdminMe> {
+    return parse(await send('GET', '/admin/me'), AdminMeSchema)
   },
 
   async getSessions(): Promise<Session[]> {
@@ -261,5 +316,100 @@ export const api = {
 
   async updateSettings(input: SettingsInput): Promise<Settings> {
     return parse(await send('PATCH', '/admin/settings', { body: input }), SettingsSchema)
+  },
+
+  // 2단계: 요금
+  async setOverride(sessionId: number, attendanceId: number, input: { amount: number; reason: string }): Promise<Board> {
+    return parse(
+      await send('PUT', `/admin/sessions/${sessionId}/attendances/${attendanceId}/override`, { body: input }),
+      BoardSchema,
+    )
+  },
+
+  async clearOverride(sessionId: number, attendanceId: number): Promise<Board> {
+    return parse(
+      await send('DELETE', `/admin/sessions/${sessionId}/attendances/${attendanceId}/override`),
+      BoardSchema,
+    )
+  },
+
+  async getPersonMoney(personId: number): Promise<PersonMoney> {
+    return parse(await send('GET', `/admin/people/${personId}/money`), PersonMoneySchema)
+  },
+
+  async addMembership(personId: number, input: MembershipInput): Promise<PersonMoney> {
+    return parse(await send('POST', `/admin/people/${personId}/memberships`, { body: input }), PersonMoneySchema)
+  },
+
+  async updateMembership(membershipId: number, input: MembershipInput): Promise<PersonMoney> {
+    return parse(await send('PATCH', `/admin/memberships/${membershipId}`, { body: input }), PersonMoneySchema)
+  },
+
+  async closeMembership(membershipId: number): Promise<PersonMoney> {
+    return parse(await send('POST', `/admin/memberships/${membershipId}/close`), PersonMoneySchema)
+  },
+
+  async deleteMembership(membershipId: number): Promise<PersonMoney> {
+    return parse(await send('DELETE', `/admin/memberships/${membershipId}`), PersonMoneySchema)
+  },
+
+  async addException(personId: number, input: ExceptionInput): Promise<PersonMoney> {
+    return parse(await send('POST', `/admin/people/${personId}/exceptions`, { body: input }), PersonMoneySchema)
+  },
+
+  async updateException(exceptionId: number, input: ExceptionInput): Promise<PersonMoney> {
+    return parse(await send('PATCH', `/admin/exceptions/${exceptionId}`, { body: input }), PersonMoneySchema)
+  },
+
+  async deleteException(exceptionId: number): Promise<PersonMoney> {
+    return parse(await send('DELETE', `/admin/exceptions/${exceptionId}`), PersonMoneySchema)
+  },
+
+  async setPayer(personId: number, payerId: number | null): Promise<PersonMoney> {
+    return parse(await send('PUT', `/admin/people/${personId}/payer`, { body: { payerId } }), PersonMoneySchema)
+  },
+
+  // 2단계: 장부
+  async getLedgerAccounts(filter: LedgerFilter): Promise<LedgerAccounts> {
+    return parse(await send('GET', `/admin/ledger/accounts${query({ filter })}`), LedgerAccountsSchema)
+  },
+
+  async getStatement(personId: number): Promise<LedgerStatement> {
+    return parse(await send('GET', `/admin/ledger/accounts/${personId}`), LedgerStatementSchema)
+  },
+
+  async addAdjustment(personId: number, input: { amount: number; reason: string; date?: string }): Promise<LedgerStatement> {
+    return parse(await send('POST', `/admin/people/${personId}/adjustments`, { body: input }), LedgerStatementSchema)
+  },
+
+  async deleteAdjustment(adjustmentId: number): Promise<LedgerStatement> {
+    return parse(await send('DELETE', `/admin/adjustments/${adjustmentId}`), LedgerStatementSchema)
+  },
+
+  // 2단계: 통장
+  async importBank(file: File): Promise<BankImportResult> {
+    const form = new FormData()
+    form.append('file', file)
+    return parse(await send('POST', '/admin/bank/import', { body: form }), BankImportResultSchema)
+  },
+
+  async getBankTx(status: 'pending' | 'all', month?: string): Promise<BankTx[]> {
+    return parse(await send('GET', `/admin/bank/tx${query({ status, month })}`), BankTxSchema.array())
+  },
+
+  async decideBankTx(txId: number, input: TxDecision): Promise<BankTx> {
+    return parse(await send('PATCH', `/admin/bank/tx/${txId}`, { body: input }), BankTxSchema)
+  },
+
+  async addManualPayment(input: { personId: number; amount: number; date?: string; category?: TxCategory }): Promise<BankTx> {
+    return parse(await send('POST', '/admin/bank/manual', { body: input }), BankTxSchema)
+  },
+
+  async deleteBankTx(txId: number): Promise<void> {
+    await send('DELETE', `/admin/bank/tx/${txId}`)
+  },
+
+  async getBankSummary(month?: string): Promise<BankSummary> {
+    return parse(await send('GET', `/admin/bank/summary${query({ month })}`), BankSummarySchema)
   },
 }
