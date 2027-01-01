@@ -1,6 +1,7 @@
 /*
  * 이 앱만의 배치. screens.css와 같이 @layer 밖에 두고 값은 토큰만 쓴다.
- * 넓은 화면의 배치는 아직 그리지 않았다. 좁은 화면을 시트와 같은 폭의 기둥으로 보여준다.
+ * 1024부터는 넓은 화법(왼쪽 내비게이션, 표, 오른쪽 시트)을 쓴다. 경계는 lib/viewport.ts와 같은 값이다.
+ * 그보다 좁으면 좁은 화면을 시트와 같은 폭의 기둥으로 보여준다.
  */
 html,
 body {
@@ -15,6 +16,48 @@ body {
   /* 시트의 폭(32rem)과 같다. */
   max-width: calc(8 * var(--ds-space-16));
   margin-inline: auto;
+  /* 화면 안의 겹침 순서는 화면 안에서 끝낸다. 시트와 다이얼로그는 언제나 그 위에 뜬다. */
+  isolation: isolate;
+}
+
+@media (min-width: 1024px) {
+  body {
+    background-color: var(--ds-color-bg-canvas);
+  }
+
+  #root {
+    max-width: none;
+  }
+}
+
+/*
+ * 좁은 화면의 머리, 발, 하단 탭은 목록이 길어져도 제자리에 있다.
+ * 화면 전체의 스크롤은 브라우저에 맡기고, 이 셋만 위아래 끝에 붙여 둔다.
+ */
+.screen-head,
+.screen-foot,
+.screen-nav {
+  position: sticky;
+  z-index: 1;
+  background-color: var(--ds-color-bg-canvas);
+}
+
+.screen-head {
+  top: 0;
+}
+
+.screen-foot,
+.screen-nav {
+  bottom: 0;
+}
+
+/* 홈 막대가 있는 휴대폰에서는 그만큼 더 띄운다. */
+.screen-foot {
+  padding-bottom: max(var(--ds-space-8), calc(env(safe-area-inset-bottom, 0px) + var(--ds-space-3)));
+}
+
+.screen-nav {
+  padding-bottom: max(var(--ds-space-6), env(safe-area-inset-bottom, 0px));
 }
 
 /* 머리의 양 끝 자리. 뒤로 가기는 앞, 메뉴는 뒤. */
@@ -87,4 +130,54 @@ body {
 /* 줄 버튼의 아래 선이 둥근 모서리를 따라 휘지 않게 한다. 눌렀을 때의 면은 그대로 깔린다. */
 .pc-row-button {
   border-radius: 0;
+}
+
+/* 넓은 화면의 머리에는 글자가 있는 버튼이 나란히 놓인다. 서로 붙어 보이지 않게 조금 더 띄운다. */
+.pc-head-actions {
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+/* 넓은 화면의 결과: 내용 자리의 가운데에, 시트와 같은 폭으로 쓴다. */
+.app-result {
+  max-width: calc(8 * var(--ds-space-16));
+  margin-inline: auto;
+}
+
+/* 내용 자리에서는 결과가 화면의 가장자리에 닿지 않으니 옆 여백을 두지 않는다. */
+.app-result .screen-result {
+  padding-inline: 0;
+}
+
+.app-result-actions {
+  margin-top: var(--ds-space-6);
+}
+
+/* 결과 아래의 글자 링크 두 줄. */
+.app-rest-links {
+  display: grid;
+}
+
+/* 넓은 화면에서 이름을 찾는 칸과 고를 줄. 설정의 줄과 같은 폭에서 멈춘다. */
+.app-find {
+  max-width: var(--pc-rows);
+}
+
+/* 넓은 화면의 빈 상태: 머리 아래 내용 자리의 가운데. */
+.app-empty {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--ds-space-16);
+}
+
+/* 도구 줄의 찾기 칸 옆에 몇 줄인지 적는다. */
+.pc-tools .pc-history-count {
+  flex: none;
+}
+
+/* 표의 이름 칸에서 이름 바로 옆에 상태를 붙인다. */
+.app-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1-5);
 }

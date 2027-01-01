@@ -6,15 +6,17 @@ import { Link } from 'react-router-dom'
 import { useClubContext } from '../components/ClubGate'
 import { CompanionStepper } from '../components/CompanionStepper'
 import { Head, Notice } from '../components/Screen'
-import { BottomSheet, ConfirmDialog } from '../components/Sheets'
+import { PcHead, Shell } from '../components/Shell'
+import { ConfirmDialog, EdgeSheet, FootButton } from '../components/Sheets'
 import { useToast } from '../components/Toasts'
 import { ApiError, api, errorMessage } from '../lib/api'
 import { copyText } from '../lib/clipboard'
 import { clockLabel, dateLabel } from '../lib/dates'
 import { TODAY_POLL_MS, keys } from '../lib/queries'
 import { session, useSession } from '../lib/session'
-import { checkinBlock, sessionMeta, withRo } from '../lib/sessionText'
+import { checkinBlock, sessionMeta, sessionTitle, withRo } from '../lib/sessionText'
 import type { Club, Person, Session, Today } from '../lib/types'
+import { useWide } from '../lib/viewport'
 import { FindMe } from './FindMe'
 
 /** 참석자의 홈. 이 기기가 누구인지에 따라 이름 찾기, 체크인, 결과 가운데 하나를 보여준다. */
@@ -78,28 +80,29 @@ export function CheckinPage() {
   return <Checkin club={club} me={me} session={today.data?.session ?? null} loading={!today.data} onChange={setToday} />
 }
 
-function Links({ withForget }: { withForget: boolean }) {
-  return (
-    <div className="screen-rest">
-      <div className="screen-links">
-        <Link className="screen-link" to="/me">
-          내 기록
-        </Link>
-        <Separator.Root orientation="vertical" />
-        {withForget && (
-          <>
-            <button type="button" className="screen-link screen-link-action" onClick={() => session.setPersonId(null)}>
-              내가 아니에요
-            </button>
-            <Separator.Root orientation="vertical" />
-          </>
-        )}
-        <Link className="screen-link" to="/admin">
-          임원
-        </Link>
-      </div>
+/** 드물게 쓰는 길. 좁은 화면은 남는 회색 자리에, 넓은 화면은 내용 맨 아래 선 밑에 글자로만 둔다. */
+function Links() {
+  const wide = useWide()
+  const links = (
+    <div className="screen-links">
+      {!wide && (
+        <>
+          <Link className="screen-link" to="/me">
+            내 기록
+          </Link>
+          <Separator.Root orientation="vertical" />
+        </>
+      )}
+      <button type="button" className="screen-link screen-link-action" onClick={() => session.setPersonId(null)}>
+        내가 아니에요
+      </button>
+      <Separator.Root orientation="vertical" />
+      <Link className="screen-link" to="/admin">
+        임원
+      </Link>
     </div>
   )
+  return wide ? <div className="pc-rest pc-section">{links}</div> : <div className="screen-rest">{links}</div>
 }
 
 interface CheckinProps {
@@ -111,6 +114,7 @@ interface CheckinProps {
 }
 
 function Checkin({ club, me, session: current, loading, onChange }: CheckinProps) {
+  const wide = useWide()
   const [companions, setCompanions] = useState(0)
   const block = loading ? null : checkinBlock(current)
   const checkin = useMutation({
@@ -118,55 +122,116 @@ function Checkin({ club, me, session: current, loading, onChange }: CheckinProps
     onSuccess: onChange,
   })
 
+  const label = current?.state === 'OPEN' || loading ? '오늘 대관' : '다음 대관'
+  const figure = loading ? <Skeleton.Root variant="text" /> : current ? dateLabel(current.date) : '아직 없어요'
+  const meta = loading ? <Skeleton.Root variant="text" /> : current ? sessionMeta(current) : block?.note
+  // 체크인할 수 없을 때는 고를 것이 없으니 인원 칸을 두지 않는다.
+  const canPick = loading || block === null
+  const rows = (
+    <>
+      <div className="screen-row" data-setting>
+        <div className="screen-row-main">
+          <div className="screen-row-label">이름</div>
+        </div>
+        <div className="screen-amount">{me ? me.name : <Skeleton.Root variant="text" />}</div>
+      </div>
+      {canPick && (
+        <div className="screen-row" data-setting>
+          <div className="screen-row-main">
+            <div className="screen-row-label" id="companions-label">
+              같이 온 사람
+            </div>
+            <div className="screen-row-meta">아이나 지인처럼 따로 체크인하지 않는 사람 수예요.</div>
+          </div>
+          <CompanionStepper value={companions} onChange={setCompanions} disabled={loading} />
+        </div>
+      )}
+    </>
+  )
+  const action = {
+    disabled: loading || block !== null || me === null,
+    focusableWhenDisabled: true,
+    loading: checkin.isPending,
+    onClick: () => checkin.mutate(),
+    children: loading ? '오늘 대관을 불러오고 있어요' : (block?.button ?? '체크인'),
+  }
+  const failed = checkin.error && (
+    <p className="app-note" role="alert">
+      {errorMessage(checkin.error)}
+    </p>
+  )
+
+  if (wide) {
+    return (
+      <Shell area="attendee" current="checkin" busy={loading}>
+        <PcHead title="체크인" />
+        <div className="pc-columns">
+          <div>
+            <p className="screen-label">{label}</p>
+            <p className="screen-figure">{figure}</p>
+            <p className="pc-note">{meta}</p>
+            <section className="pc-section">
+              <div className="pc-section-head">
+                <h2>체크인할 사람</h2>
+              </div>
+              {rows}
+            </section>
+            <Links />
+          </div>
+          <aside>
+            <div className="pc-section-head">
+              <h2>체크인 전 확인</h2>
+            </div>
+            <dl className="screen-receipt screen-sheet-receipt">
+              <dt>대관</dt>
+              <dd>{loading ? <Skeleton.Root variant="text" /> : current ? sessionTitle(current) : '아직 없어요'}</dd>
+              {current?.place && (
+                <>
+                  <dt>장소</dt>
+                  <dd>{current.place}</dd>
+                </>
+              )}
+              <dt>이름</dt>
+              <dd>{me ? me.name : <Skeleton.Root variant="text" />}</dd>
+              {canPick && (
+                <>
+                  <dt data-total data-lead>
+                    모두
+                  </dt>
+                  <dd data-total data-lead data-strong>
+                    {companions + 1}명
+                  </dd>
+                </>
+              )}
+            </dl>
+            <div className="screen-actions app-gap">
+              <Button.Root {...action} />
+            </div>
+            {current && block && <p className="app-note app-gap">{block.note}</p>}
+            {failed && <div className="app-gap">{failed}</div>}
+          </aside>
+        </div>
+      </Shell>
+    )
+  }
+
   return (
     <div className="screen">
       <Head title={club.name} root />
       <main className="screen-body" aria-busy={loading}>
         <section className="screen-section">
-          <p className="screen-label">{current?.state === 'OPEN' || loading ? '오늘 대관' : '다음 대관'}</p>
-          <p className="screen-figure">
-            {loading ? <Skeleton.Root variant="text" /> : current ? dateLabel(current.date) : '아직 없어요'}
-          </p>
-          <div className="screen-summary-foot">
-            {loading ? <Skeleton.Root variant="text" /> : current ? sessionMeta(current) : block?.note}
-          </div>
+          <p className="screen-label">{label}</p>
+          <p className="screen-figure">{figure}</p>
+          <div className="screen-summary-foot">{meta}</div>
         </section>
         <div className="screen-band" />
-        <div className="screen-list">
-          <div className="screen-row" data-setting>
-            <div className="screen-row-main">
-              <div className="screen-row-label">이름</div>
-            </div>
-            <div className="screen-amount">{me ? me.name : <Skeleton.Root variant="text" />}</div>
-          </div>
-          <div className="screen-row" data-setting>
-            <div className="screen-row-main">
-              <div className="screen-row-label" id="companions-label">
-                같이 온 사람
-              </div>
-              <div className="screen-row-meta">아이나 지인처럼 따로 체크인하지 않는 사람 수예요.</div>
-            </div>
-            <CompanionStepper value={companions} onChange={setCompanions} disabled={loading || block !== null} />
-          </div>
-        </div>
-        {checkin.error && (
-          <p className="screen-section app-note" role="alert">
-            {errorMessage(checkin.error)}
-          </p>
-        )}
+        <div className="screen-list">{rows}</div>
+        {failed && <div className="screen-section">{failed}</div>}
         {current && block && <p className="screen-section app-note">{block.note}</p>}
-        <Links withForget />
+        <Links />
       </main>
       <footer className="screen-foot screen-actions">
-        <Button.Root
-          size="lg"
-          disabled={loading || block !== null || me === null}
-          focusableWhenDisabled
-          loading={checkin.isPending}
-          onClick={() => checkin.mutate()}
-        >
-          {loading ? '오늘 대관을 불러오고 있어요' : (block?.button ?? '체크인')}
-        </Button.Root>
+        <Button.Root size="lg" {...action} />
       </footer>
     </div>
   )
@@ -209,118 +274,144 @@ function Result({ club, me, session: current, attendance, onChange }: ResultProp
     toast((await copyText(club.account)) ? '계좌를 복사했어요.' : '복사하지 못했어요. 길게 눌러 복사해 주세요.')
   }
 
+  const wide = useWide()
+  const result = (
+    <>
+      <span className="screen-mark">
+        <CheckIcon />
+      </span>
+      <h1 className="screen-result-title">체크인했어요</h1>
+      <p className="screen-result-note">
+        {me.name} 님, {dateLabel(current.date)} {current.startTime} 대관이에요.
+      </p>
+      <dl className="screen-receipt">
+        <dt>이름</dt>
+        <dd data-strong>{me.name}</dd>
+        {current.place && (
+          <>
+            <dt>장소</dt>
+            <dd>{current.place}</dd>
+          </>
+        )}
+        <dt>같이 온 사람</dt>
+        <dd>{attendance.companions > 0 ? `${attendance.companions}명` : '없음'}</dd>
+        <dt>체크인한 시각</dt>
+        <dd>{clockLabel(attendance.checkedInAt)}</dd>
+      </dl>
+    </>
+  )
+  const deposit = (club.notice || club.account) && (
+    <>
+      {club.notice && <p className="app-notice">{club.notice}</p>}
+      {club.account && (
+        <dl className={club.notice ? 'screen-receipt screen-sheet-receipt' : 'screen-receipt'}>
+          <dt>계좌</dt>
+          <dd>{club.account}</dd>
+        </dl>
+      )}
+      {club.account && <p className="app-note app-gap">입금할 때 보내는 분 이름을 {withRo(me.name)} 적어 주세요.</p>}
+    </>
+  )
+  const size = wide ? 'md' : 'lg'
+  // 다음에 갈 곳. 계좌가 있으면 복사가 주 행동이고, 없으면 채운 버튼을 두지 않는다.
+  const next = club.account ? (
+    <>
+      <Button.Root render={<Link to="/me" />} nativeButton={false} variant="soft" tone="neutral" size={size}>
+        내 기록
+      </Button.Root>
+      <Button.Root size={size} onClick={() => void copyAccount()}>
+        계좌 복사
+      </Button.Root>
+    </>
+  ) : (
+    <Button.Root render={<Link to="/me" />} nativeButton={false} variant="soft" size={size}>
+      내 기록 보기
+    </Button.Root>
+  )
+  const links = (
+    <>
+      <div className="screen-links">
+        <button
+          type="button"
+          className="screen-link screen-link-action"
+          onClick={() => {
+            setDraft(attendance.companions)
+            save.reset()
+            setEditing(true)
+          }}
+        >
+          같이 온 사람 고치기
+        </button>
+        <Separator.Root orientation="vertical" />
+        <button
+          type="button"
+          className="screen-link screen-link-action"
+          disabled={!open}
+          onClick={() => setCancelling(true)}
+        >
+          {open ? '체크인 취소' : '취소는 임원에게 말해 주세요'}
+        </button>
+      </div>
+      <div className="screen-links">
+        <button type="button" className="screen-link screen-link-action" onClick={() => session.setPersonId(null)}>
+          내가 아니에요
+        </button>
+        <Separator.Root orientation="vertical" />
+        <Link className="screen-link" to="/admin">
+          임원
+        </Link>
+      </div>
+    </>
+  )
+
   return (
-    <div className="screen">
-      <main className="screen-body">
-        <div className="screen-result app-result-end">
-          <span className="screen-mark">
-            <CheckIcon />
-          </span>
-          <h1 className="screen-result-title">체크인했어요</h1>
-          <p className="screen-result-note">
-            {me.name} 님, {dateLabel(current.date)} {current.startTime} 대관이에요.
-          </p>
-          <dl className="screen-receipt">
-            <dt>이름</dt>
-            <dd data-strong>{me.name}</dd>
-            {current.place && (
+    <>
+      {wide ? (
+        <Shell area="attendee" current="checkin">
+          {/* 결과는 화면 전체가 아니라 내용 자리의 가운데에 쓴다. 내비게이션은 남는다. */}
+          <div className="app-result">
+            <div className="screen-result">{result}</div>
+            {deposit && (
+              <section className="pc-section">
+                <div className="pc-section-head">
+                  <h2>입금 안내</h2>
+                </div>
+                {deposit}
+              </section>
+            )}
+            {/* 다음에 갈 곳은 읽은 것 바로 아래에 둔다. 계좌 복사가 계좌 밑에 온다. */}
+            <div className="screen-actions app-result-actions">{next}</div>
+            <div className="pc-rest pc-section app-rest-links">{links}</div>
+          </div>
+        </Shell>
+      ) : (
+        <div className="screen">
+          <main className="screen-body">
+            <div className="screen-result app-result-end">{result}</div>
+            {deposit && (
               <>
-                <dt>장소</dt>
-                <dd>{current.place}</dd>
+                <div className="screen-band" />
+                <div className="screen-section-head">
+                  <h2>입금 안내</h2>
+                </div>
+                <section className="screen-section">{deposit}</section>
               </>
             )}
-            <dt>같이 온 사람</dt>
-            <dd>{attendance.companions > 0 ? `${attendance.companions}명` : '없음'}</dd>
-            <dt>체크인한 시각</dt>
-            <dd>{clockLabel(attendance.checkedInAt)}</dd>
-          </dl>
+            <div className="screen-rest">{links}</div>
+          </main>
+          <footer className="screen-foot screen-actions">{next}</footer>
         </div>
-        {(club.notice || club.account) && (
-          <>
-            <div className="screen-band" />
-            <div className="screen-section-head">
-              <h2>입금 안내</h2>
-            </div>
-            <section className="screen-section">
-              {club.notice && <p className="app-notice">{club.notice}</p>}
-              {club.account && (
-                <dl className={club.notice ? 'screen-receipt screen-sheet-receipt' : 'screen-receipt'}>
-                  <dt>계좌</dt>
-                  <dd>{club.account}</dd>
-                </dl>
-              )}
-              {club.account && (
-                <p className="app-note app-gap">입금할 때 보내는 분 이름을 {withRo(me.name)} 적어 주세요.</p>
-              )}
-            </section>
-          </>
-        )}
-        <div className="screen-rest">
-          <div className="screen-links">
-            <button
-              type="button"
-              className="screen-link screen-link-action"
-              onClick={() => {
-                setDraft(attendance.companions)
-                save.reset()
-                setEditing(true)
-              }}
-            >
-              같이 온 사람 고치기
-            </button>
-            <Separator.Root orientation="vertical" />
-            <button
-              type="button"
-              className="screen-link screen-link-action"
-              disabled={!open}
-              onClick={() => setCancelling(true)}
-            >
-              {open ? '체크인 취소' : '취소는 임원에게 말해 주세요'}
-            </button>
-          </div>
-          <div className="screen-links">
-            <button type="button" className="screen-link screen-link-action" onClick={() => session.setPersonId(null)}>
-              내가 아니에요
-            </button>
-            <Separator.Root orientation="vertical" />
-            <Link className="screen-link" to="/admin">
-              임원
-            </Link>
-          </div>
-        </div>
-      </main>
-      <footer className="screen-foot screen-actions">
-        {club.account ? (
-          <>
-            <Button.Root render={<Link to="/me" />} nativeButton={false} variant="soft" tone="neutral" size="lg">
-              내 기록
-            </Button.Root>
-            <Button.Root size="lg" onClick={() => void copyAccount()}>
-              계좌 복사
-            </Button.Root>
-          </>
-        ) : (
-          <Button.Root render={<Link to="/me" />} nativeButton={false} variant="soft" size="lg">
-            내 기록 보기
-          </Button.Root>
-        )}
-      </footer>
+      )}
 
-      <BottomSheet
+      <EdgeSheet
         open={editing}
         onOpenChange={setEditing}
         title="같이 온 사람"
         description={open ? '아이나 지인처럼 따로 체크인하지 않는 사람 수예요.' : '체크인이 끝나서 여기서는 고칠 수 없어요. 임원에게 말해 주세요.'}
         footer={
-          <Button.Root
-            size="lg"
-            disabled={!open}
-            focusableWhenDisabled
-            loading={save.isPending}
-            onClick={() => save.mutate()}
-          >
+          <FootButton disabled={!open} focusableWhenDisabled loading={save.isPending} onClick={() => save.mutate()}>
             {open ? (draft > 0 ? `${draft}명으로 고치기` : '없음으로 고치기') : '체크인이 끝났어요'}
-          </Button.Root>
+          </FootButton>
         }
       >
         <div className="app-gap">
@@ -331,7 +422,7 @@ function Result({ club, me, session: current, attendance, onChange }: ResultProp
             {errorMessage(save.error)}
           </p>
         )}
-      </BottomSheet>
+      </EdgeSheet>
 
       <ConfirmDialog
         open={cancelling}
@@ -343,6 +434,6 @@ function Result({ club, me, session: current, attendance, onChange }: ResultProp
       >
         취소해도 체크인이 열려 있는 동안에는 다시 할 수 있어요.
       </ConfirmDialog>
-    </div>
+    </>
   )
 }

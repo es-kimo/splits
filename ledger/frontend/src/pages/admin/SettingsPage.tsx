@@ -1,16 +1,18 @@
 import { Button, Field, Input, PasswordField, Separator, Textarea } from '@es-kimo/design-system'
-import { ChevronRightIcon } from '@es-kimo/design-system/icons'
+import { ChevronRightIcon, CopyIcon } from '@es-kimo/design-system/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AdminTabs } from '../../components/AdminTabs'
 import { Head, Notice } from '../../components/Screen'
+import { PcHead, Shell } from '../../components/Shell'
 import { FormSheet } from '../../components/Sheets'
 import { useToast } from '../../components/Toasts'
 import { api, errorMessage, type SettingsInput } from '../../lib/api'
 import { copyText } from '../../lib/clipboard'
 import { keys } from '../../lib/queries'
 import { session, useSession } from '../../lib/session'
+import { useWide } from '../../lib/viewport'
 
 type Editing = 'name' | 'notice' | 'account' | 'pin' | null
 
@@ -22,6 +24,7 @@ export function SettingsPage() {
   const toast = useToast()
   const { clubToken } = useSession()
   const [editing, setEditing] = useState<Editing>(null)
+  const wide = useWide()
   const settings = useQuery({ queryKey: keys.settings, queryFn: api.getSettings, retry: false })
 
   const save = useMutation({
@@ -71,53 +74,42 @@ export function SettingsPage() {
     error: save.error ? errorMessage(save.error) : null,
   }
 
-  return (
-    <div className="screen">
-      <Head title="설정" />
-      <main className="screen-body" aria-busy={settings.isPending}>
-        <div className="screen-section-head">
-          <h2>클럽</h2>
+  const clubRows = (
+    <>
+      <Row label="클럽 이름" value={data?.name} onClick={() => openSheet('name')} />
+      <Row
+        label="입금 안내"
+        value={data ? (data.notice ? data.notice.split('\n')[0] : '적지 않았어요') : undefined}
+        onClick={() => openSheet('notice')}
+      />
+      <Row label="계좌" value={data ? (data.account ?? '적지 않았어요') : undefined} onClick={() => openSheet('account')} />
+    </>
+  )
+  const entryRows = (
+    <>
+      <button type="button" className="screen-row pc-row-button" data-setting onClick={() => void copyLink()}>
+        <div className="screen-row-main">
+          <div className="screen-row-label">참석자용 링크 복사</div>
+          <div className="screen-row-meta">카톡방 공지에 올려 두면 누르는 것만으로 열려요.</div>
         </div>
-        <div className="screen-list">
-          <Row label="클럽 이름" value={data?.name} onClick={() => openSheet('name')} />
-          <Row
-            label="입금 안내"
-            value={data ? (data.notice ? data.notice.split('\n')[0] : '적지 않았어요') : undefined}
-            onClick={() => openSheet('notice')}
-          />
-          <Row
-            label="계좌"
-            value={data ? (data.account ?? '적지 않았어요') : undefined}
-            onClick={() => openSheet('account')}
-          />
-        </div>
-        <div className="screen-band" />
-        <div className="screen-section-head">
-          <h2>들어오는 길</h2>
-        </div>
-        <div className="screen-list">
-          <button type="button" className="screen-row pc-row-button" data-setting onClick={() => void copyLink()}>
-            <div className="screen-row-main">
-              <div className="screen-row-label">참석자용 링크 복사</div>
-              <div className="screen-row-meta">카톡방 공지에 올려 두면 누르는 것만으로 열려요.</div>
-            </div>
-          </button>
-          <Row label="임원 PIN 바꾸기" onClick={() => openSheet('pin')} />
-        </div>
-        <div className="screen-rest">
-          <div className="screen-links">
-            <Link className="screen-link" to="/">
-              참석자 화면으로
-            </Link>
-            <Separator.Root orientation="vertical" />
-            <button type="button" className="screen-link screen-link-action" onClick={() => session.setAdminToken(null)}>
-              임원 로그아웃
-            </button>
-          </div>
-        </div>
-      </main>
-      <AdminTabs current="settings" />
-
+        <CopyIcon className="screen-chevron" />
+      </button>
+      <Row label="임원 PIN 바꾸기" onClick={() => openSheet('pin')} />
+    </>
+  )
+  const links = (
+    <div className="screen-links">
+      <Link className="screen-link" to="/">
+        참석자 화면으로
+      </Link>
+      <Separator.Root orientation="vertical" />
+      <button type="button" className="screen-link screen-link-action" onClick={() => session.setAdminToken(null)}>
+        임원 로그아웃
+      </button>
+    </div>
+  )
+  const sheets = (
+    <>
       {editing === 'name' && (
         <FormSheet
           {...sheet}
@@ -188,6 +180,40 @@ export function SettingsPage() {
           </Field.Root>
         </FormSheet>
       )}
+    </>
+  )
+
+  if (wide) {
+    return (
+      <Shell area="admin" current="settings" busy={settings.isPending}>
+        <PcHead title="설정" />
+        <section className="pc-settings-section">
+          <h2>클럽</h2>
+          <div>{clubRows}</div>
+        </section>
+        <section className="pc-settings-section">
+          <h2>들어오는 길</h2>
+          <div>{entryRows}</div>
+        </section>
+        <div className="pc-rest">{links}</div>
+        {sheets}
+      </Shell>
+    )
+  }
+
+  return (
+    <div className="screen">
+      <Head title="설정" />
+      <main className="screen-body" aria-busy={settings.isPending}>
+        <h2 className="screen-overline">클럽</h2>
+        <div className="screen-list">{clubRows}</div>
+        <div className="screen-band" />
+        <h2 className="screen-overline">들어오는 길</h2>
+        <div className="screen-list">{entryRows}</div>
+        <div className="screen-rest">{links}</div>
+      </main>
+      <AdminTabs current="settings" />
+      {sheets}
     </div>
   )
 }

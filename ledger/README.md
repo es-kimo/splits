@@ -21,6 +21,8 @@ ledger/
   frontend/   Vite + React SPA, @es-kimo/design-system, Cloudflare Worker(API 프록시)
 ```
 
+화면은 폭 1024px을 기준으로 좁은 화면과 넓은 화면 두 벌이에요. 어느 쪽을 그릴지는 `frontend/src/lib/viewport.ts`의 `useWide()`가 정하고, 넓은 화면의 틀(왼쪽 내비와 본문)은 `components/Shell.tsx`에 있어요. 기준 폭을 바꿀 때는 `viewport.ts`와 `styles/app.css`의 미디어 쿼리를 같이 바꿔요.
+
 | 저장 단위 | 담는 것 |
 |---|---|
 | 사람 (`person`) | 이름, 메모(소속 등), 합쳐진 대상 |
@@ -202,7 +204,6 @@ curl -s -X POST http://localhost:8091/api/v1/bootstrap/clubs -H 'Content-Type: a
 ## 아직 없는 것
 
 - DB 백업.
-- 넓은 화면 배치. PC에서는 좁은 화면이 가운데 기둥으로 보여요.
 - 요금, 입금 대조, 미납(2단계).
 
 ## 테스트

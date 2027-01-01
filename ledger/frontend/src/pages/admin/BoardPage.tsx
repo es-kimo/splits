@@ -1,26 +1,29 @@
-import { Badge, Button, EmptyState, Input, Menu, Skeleton } from '@es-kimo/design-system'
-import { CalendarIcon, EllipsisIcon, SearchIcon, XIcon } from '@es-kimo/design-system/icons'
+import { Badge, Button, EmptyState, Input, Menu, Separator, Skeleton, Table, Toolbar, Tooltip } from '@es-kimo/design-system'
+import { CalendarIcon, CopyIcon, EllipsisIcon, SearchIcon, XIcon } from '@es-kimo/design-system/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AdminTabs } from '../../components/AdminTabs'
 import { CompanionStepper } from '../../components/CompanionStepper'
 import { Head, Notice } from '../../components/Screen'
 import { SessionFormSheet } from '../../components/SessionFormSheet'
-import { BottomSheet, ConfirmDialog } from '../../components/Sheets'
+import { PcHead, Shell } from '../../components/Shell'
+import { ConfirmDialog, EdgeSheet, FootButton } from '../../components/Sheets'
 import { useToast } from '../../components/Toasts'
 import { api, errorMessage, serverNow } from '../../lib/api'
 import { copyText } from '../../lib/clipboard'
 import { clockLabel, stampLabel, todayInKst } from '../../lib/dates'
 import { boardText } from '../../lib/exportText'
 import { keys, useAdminPeople, useBoard, useSessions } from '../../lib/queries'
-import { cleanName, sameName } from '../../lib/search'
-import { pickCurrentSession, sessionMeta, sessionTitle, stateLabel } from '../../lib/sessionText'
+import { cleanName, normalizeQuery, sameName } from '../../lib/search'
+import { companionsLabel, pickCurrentSession, sessionMeta, sessionTitle, stateLabel } from '../../lib/sessionText'
 import type { Attendance, Board, SessionState } from '../../lib/types'
+import { useWide } from '../../lib/viewport'
 
 /** 임원의 홈. 지금 봐야 할 회차의 현황을 보여준다. */
 export function CurrentBoardPage() {
   const sessions = useSessions()
+  const wide = useWide()
   const [pinnedId, setPinnedId] = useState<number | null>(null)
   if (sessions.error && !sessions.data) {
     return (
@@ -43,25 +46,32 @@ export function CurrentBoardPage() {
   const current = pinned ?? picked
   if (picked !== null && pinnedId === null) setPinnedId(picked.id)
   if (sessions.data && current === null) {
+    const empty = (
+      <EmptyState.Root>
+        <EmptyState.Icon>
+          <CalendarIcon />
+        </EmptyState.Icon>
+        <EmptyState.Title>예정된 회차가 없어요</EmptyState.Title>
+        <EmptyState.Description>대관 날짜로 회차를 만들면 그날 체크인한 사람이 여기에 모여요.</EmptyState.Description>
+        <EmptyState.Actions>
+          <Button.Root render={<Link to="/admin/sessions?new=1" />} nativeButton={false} variant="soft">
+            회차 만들기
+          </Button.Root>
+        </EmptyState.Actions>
+      </EmptyState.Root>
+    )
+    if (wide) {
+      return (
+        <Shell area="admin" current="board">
+          <PcHead title="현황" />
+          <div className="app-empty">{empty}</div>
+        </Shell>
+      )
+    }
     return (
       <div className="screen">
         <Head title="현황" />
-        <main className="screen-body screen-center">
-          <EmptyState.Root>
-            <EmptyState.Icon>
-              <CalendarIcon />
-            </EmptyState.Icon>
-            <EmptyState.Title>예정된 회차가 없어요</EmptyState.Title>
-            <EmptyState.Description>
-              대관 날짜로 회차를 만들면 그날 체크인한 사람이 여기에 모여요.
-            </EmptyState.Description>
-            <EmptyState.Actions>
-              <Button.Root render={<Link to="/admin/sessions?new=1" />} nativeButton={false} variant="soft">
-                회차 만들기
-              </Button.Root>
-            </EmptyState.Actions>
-          </EmptyState.Root>
-        </main>
+        <main className="screen-body screen-center">{empty}</main>
         <AdminTabs current="board" />
       </div>
     )
@@ -103,6 +113,8 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
   const [showEvents, setShowEvents] = useState(false)
   const [editing, setEditing] = useState(false)
   const [removing, setRemoving] = useState(false)
+  const [filter, setFilter] = useState('')
+  const wide = useWide()
 
   const setBoard = (next: Board) => {
     queryClient.setQueryData(keys.board(next.session.id), next)
@@ -159,28 +171,48 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
     toast((await copyText(boardText(data.session, data.attendances))) ? '출석 명단을 복사했어요.' : '복사하지 못했어요.')
   }
 
-  const menu = (
-    <Menu.Root>
-      <Menu.Trigger
-        render={<Button.Root variant="ghost" tone="neutral" className="screen-icon-button" />}
-        aria-label="회차 메뉴"
-        disabled={!data}
+  // 넓은 화면의 아이콘만 있는 버튼은 가리키면 이름을 말한다. 그 말은 aria-label과 같다.
+  const trigger = wide ? (
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        render={
+          <Menu.Trigger
+            render={<Button.Root variant="ghost" tone="neutral" size="sm" />}
+            aria-label="회차 메뉴"
+            disabled={!data}
+          />
+        }
       >
         <EllipsisIcon />
-      </Menu.Trigger>
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner side="bottom" sideOffset={4}>
+          <Tooltip.Popup>회차 메뉴</Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  ) : (
+    <Menu.Trigger
+      render={<Button.Root variant="ghost" tone="neutral" className="screen-icon-button" />}
+      aria-label="회차 메뉴"
+      disabled={!data}
+    >
+      <EllipsisIcon />
+    </Menu.Trigger>
+  )
+  const menu = (
+    <Menu.Root>
+      {trigger}
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4}>
           <Menu.Popup>
-            <Menu.Item onClick={() => void copyBoard()}>출석 명단 복사</Menu.Item>
+            {/* 넓은 화면에서는 명단 복사가 표 위 도구 줄에 나와 있다. */}
+            {!wide && <Menu.Item onClick={() => void copyBoard()}>출석 명단 복사</Menu.Item>}
             <Menu.Item onClick={() => setShowEvents(true)}>변경 기록 보기</Menu.Item>
             <Menu.Item onClick={() => setEditing(true)}>회차 고치기</Menu.Item>
             <Menu.Item onClick={() => mode.mutate('auto')}>시간에 맡기기</Menu.Item>
             <Menu.Separator />
-            <Menu.Item
-              tone="danger"
-              disabled={attendances.length > 0}
-              onClick={() => setRemoving(true)}
-            >
+            <Menu.Item tone="danger" disabled={attendances.length > 0} onClick={() => setRemoving(true)}>
               {attendances.length > 0 ? '출석이 있어 지울 수 없어요' : '회차 지우기'}
             </Menu.Item>
           </Menu.Popup>
@@ -189,32 +221,167 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
     </Menu.Root>
   )
 
+  const wait = <Skeleton.Root variant="text" />
+  const sessionLabel = (
+    <div className="screen-label app-label-line">
+      {current ? sessionTitle(current) : wait}
+      {current && (
+        <Badge.Root tone={BADGE_TONE[current.state]} size="sm">
+          {stateLabel(current.state)}
+        </Badge.Root>
+      )}
+    </div>
+  )
+  const nobody = '아직 체크인한 사람이 없어요. 휴대폰을 안 쓰는 분은 "사람 추가"로 넣어 주세요.'
+
+  const sheets: ReactNode = current && (
+    <>
+      <AddPersonSheet
+        open={adding}
+        onOpenChange={setAdding}
+        sessionId={current.id}
+        attendances={attendances}
+        onAdded={setBoard}
+      />
+      <AttendanceSheet attendance={picked} sessionId={current.id} onClose={() => setPicked(null)} onChanged={setBoard} />
+      <EventsSheet open={showEvents} onOpenChange={setShowEvents} sessionId={current.id} />
+      <SessionFormSheet
+        open={editing}
+        onOpenChange={setEditing}
+        session={current}
+        onSaved={() => {
+          refreshBoard()
+          toast('회차를 고쳤어요.')
+        }}
+      />
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title="이 회차를 지울까요?"
+        confirmLabel="지우기"
+        onConfirm={() => remove.mutate()}
+      >
+        {sessionMeta(current)} · 지운 뒤에는 되돌릴 수 없어요.
+      </ConfirmDialog>
+    </>
+  )
+
+  if (wide) {
+    const officer = attendances.filter((attendance) => attendance.source === 'OFFICER').length
+    const withCompanions = attendances.filter((attendance) => attendance.companions > 0).length
+    const key = normalizeQuery(filter)
+    const shown = key
+      ? attendances.filter((attendance) => normalizeQuery(`${attendance.name}${attendance.note ?? ''}`).includes(key))
+      : attendances
+    return (
+      <Shell area="admin" current={tab} busy={!data}>
+        <PcHead title={title} crumbs={back ? [{ label: '회차', to: back }] : undefined}>
+          {menu}
+          <Button.Root variant="soft" size="sm" disabled={!data} onClick={() => setAdding(true)}>
+            사람 추가
+          </Button.Root>
+          <StateAction size="sm" state={current?.state} pending={mode.isPending} onMode={(next) => mode.mutate(next)} />
+        </PcHead>
+        <div className="pc-summary">
+          <div>
+            {sessionLabel}
+            <p className="screen-figure">{current ? `${current.headcount}명` : wait}</p>
+            <div className="screen-summary-foot">{current ? (current.place ?? '장소를 적지 않았어요') : wait}</div>
+          </div>
+          <Separator.Root orientation="vertical" />
+          <div>
+            <p className="screen-label">체크인</p>
+            <p className="screen-figure">{data ? `${attendances.length}명` : wait}</p>
+            <div className="screen-summary-foot">
+              {data ? `직접 ${attendances.length - officer}명 · 임원 입력 ${officer}명` : wait}
+            </div>
+          </div>
+          <Separator.Root orientation="vertical" />
+          <div>
+            <p className="screen-label">동반</p>
+            <p className="screen-figure">{data ? `${companions}명` : wait}</p>
+            <div className="screen-summary-foot">
+              {data ? (withCompanions > 0 ? `${withCompanions}명이 같이 온 사람을 적었어요.` : '같이 온 사람이 없어요.') : wait}
+            </div>
+          </div>
+        </div>
+        <section className="pc-section">
+          <Toolbar.Root aria-label="명단 도구" className="pc-tools">
+            <Input.Group size="sm" className="pc-history-search">
+              <Input.Prefix>
+                <SearchIcon />
+              </Input.Prefix>
+              <Toolbar.Input
+                type="search"
+                aria-label="체크인한 사람 찾기"
+                placeholder="이름이나 소속으로 찾기"
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+              />
+            </Input.Group>
+            {data && (
+              <span className="pc-history-count">
+                {key ? `${attendances.length}명 중 ${shown.length}명` : `${attendances.length}명`}
+              </span>
+            )}
+            <Toolbar.Button data-align="end" disabled={!data} onClick={() => void copyBoard()}>
+              <CopyIcon />
+              출석 명단 복사
+            </Toolbar.Button>
+          </Toolbar.Root>
+          <Table.Root aria-label="체크인한 사람">
+            <Table.Header>
+              <Table.Row>
+                <Table.ColumnHeader>이름</Table.ColumnHeader>
+                <Table.ColumnHeader>소속이나 별명</Table.ColumnHeader>
+                <Table.ColumnHeader>체크인</Table.ColumnHeader>
+                <Table.ColumnHeader>넣은 사람</Table.ColumnHeader>
+                <Table.ColumnHeader align="end">동반</Table.ColumnHeader>
+                <Table.ColumnHeader align="end">인원</Table.ColumnHeader>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {shown.map((attendance) => (
+                <Table.Row key={attendance.id}>
+                  <Table.RowHeader>
+                    <Table.RowTrigger onClick={() => setPicked(attendance)}>{attendance.name}</Table.RowTrigger>
+                  </Table.RowHeader>
+                  <Table.Cell>{attendance.note}</Table.Cell>
+                  <Table.Cell>{clockLabel(attendance.checkedInAt)}</Table.Cell>
+                  <Table.Cell>{attendance.source === 'OFFICER' ? '임원' : '본인'}</Table.Cell>
+                  <Table.Cell align="end">{attendance.companions > 0 ? `${attendance.companions}명` : ''}</Table.Cell>
+                  <Table.Cell numeric>{attendance.companions + 1}명</Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table.Root>
+          {data && attendances.length === 0 && <p className="app-note app-gap">{nobody}</p>}
+          {data && attendances.length > 0 && shown.length === 0 && (
+            <p className="app-note app-gap">찾는 사람이 체크인한 명단에 없어요. "사람 추가"로 넣을 수 있어요.</p>
+          )}
+        </section>
+        {sheets}
+      </Shell>
+    )
+  }
+
   return (
     <div className="screen">
       <Head title={title} back={back} end={menu} />
       <main className="screen-body" aria-busy={!data}>
         <section className="screen-section">
-          <div className="screen-label app-label-line">
-            {current ? sessionTitle(current) : <Skeleton.Root variant="text" />}
-            {current && (
-              <Badge.Root tone={BADGE_TONE[current.state]} size="sm">
-                {stateLabel(current.state)}
-              </Badge.Root>
-            )}
-          </div>
-          <p className="screen-figure">{current ? `${current.headcount}명` : <Skeleton.Root variant="text" />}</p>
+          {sessionLabel}
+          <p className="screen-figure">{current ? `${current.headcount}명` : wait}</p>
           <div className="screen-summary-foot">
-            {current ? (
-              `체크인 ${attendances.length}명 · 동반 ${companions}명${current.place ? ` · ${current.place}` : ''}`
-            ) : (
-              <Skeleton.Root variant="text" />
-            )}
+            {current
+              ? `체크인 ${attendances.length}명 · 동반 ${companions}명${current.place ? ` · ${current.place}` : ''}`
+              : wait}
           </div>
           <div className="screen-actions app-gap">
             <Button.Root variant="soft" size="lg" disabled={!data} onClick={() => setAdding(true)}>
               사람 추가
             </Button.Root>
-            <StateAction state={current?.state} pending={mode.isPending} onMode={(next) => mode.mutate(next)} />
+            <StateAction size="lg" state={current?.state} pending={mode.isPending} onMode={(next) => mode.mutate(next)} />
           </div>
         </section>
         <div className="screen-band" />
@@ -226,9 +393,7 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
           {data && attendances.length === 0 && (
             <div className="screen-row">
               <div className="screen-row-main">
-                <div className="screen-row-meta">
-                  아직 체크인한 사람이 없어요. 휴대폰을 안 쓰는 분은 "사람 추가"로 넣어 주세요.
-                </div>
+                <div className="screen-row-meta">{nobody}</div>
               </div>
             </div>
           )}
@@ -242,12 +407,13 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
               <div className="screen-row-main">
                 <div className="screen-row-title">
                   {attendance.name}
-                  {attendance.source === 'OFFICER' && (
-                    <Badge.Root size="sm">임원 입력</Badge.Root>
-                  )}
+                  {attendance.source === 'OFFICER' && <Badge.Root size="sm">임원 입력</Badge.Root>}
                 </div>
                 <div className="screen-row-meta">
-                  {[attendance.note, clockLabel(attendance.checkedInAt)].filter(Boolean).join(' · ')}
+                  {/* 오른쪽 숫자가 1명보다 클 때 왜 그런지를 메타가 말한다. */}
+                  {[attendance.note, clockLabel(attendance.checkedInAt), companionsLabel(attendance.companions)]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </div>
               </div>
               <div className="screen-amount">{attendance.companions + 1}명</div>
@@ -256,43 +422,7 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
         </div>
       </main>
       <AdminTabs current={tab} />
-
-      {current && (
-        <>
-          <AddPersonSheet
-            open={adding}
-            onOpenChange={setAdding}
-            sessionId={current.id}
-            attendances={attendances}
-            onAdded={setBoard}
-          />
-          <AttendanceSheet
-            attendance={picked}
-            sessionId={current.id}
-            onClose={() => setPicked(null)}
-            onChanged={setBoard}
-          />
-          <EventsSheet open={showEvents} onOpenChange={setShowEvents} sessionId={current.id} />
-          <SessionFormSheet
-            open={editing}
-            onOpenChange={setEditing}
-            session={current}
-            onSaved={() => {
-              refreshBoard()
-              toast('회차를 고쳤어요.')
-            }}
-          />
-          <ConfirmDialog
-            open={removing}
-            onOpenChange={setRemoving}
-            title="이 회차를 지울까요?"
-            confirmLabel="지우기"
-            onConfirm={() => remove.mutate()}
-          >
-            {sessionMeta(current)} · 지운 뒤에는 되돌릴 수 없어요.
-          </ConfirmDialog>
-        </>
-      )}
+      {sheets}
     </div>
   )
 }
@@ -302,34 +432,37 @@ function StateAction({
   state,
   pending,
   onMode,
+  size,
 }: {
   state: SessionState | undefined
   pending: boolean
   onMode: (mode: 'open' | 'close') => void
+  /** 좁은 화면의 요약 아래는 lg, 넓은 화면의 머리는 sm. */
+  size: 'sm' | 'lg'
 }) {
   if (state === undefined) {
     return (
-      <Button.Root size="lg" disabled focusableWhenDisabled>
+      <Button.Root size={size} disabled focusableWhenDisabled>
         불러오고 있어요
       </Button.Root>
     )
   }
   if (state === 'SCHEDULED') {
     return (
-      <Button.Root size="lg" loading={pending} onClick={() => onMode('open')}>
+      <Button.Root size={size} loading={pending} onClick={() => onMode('open')}>
         지금 열기
       </Button.Root>
     )
   }
   if (state === 'CLOSED') {
     return (
-      <Button.Root variant="soft" tone="neutral" size="lg" loading={pending} onClick={() => onMode('open')}>
+      <Button.Root variant="soft" tone="neutral" size={size} loading={pending} onClick={() => onMode('open')}>
         다시 열기
       </Button.Root>
     )
   }
   return (
-    <Button.Root size="lg" loading={pending} onClick={() => onMode('close')}>
+    <Button.Root size={size} loading={pending} onClick={() => onMode('close')}>
       마감하기
     </Button.Root>
   )
@@ -371,7 +504,7 @@ function AddPersonSheet({ open, onOpenChange, sessionId, attendances, onAdded }:
   })
 
   return (
-    <BottomSheet open={open} onOpenChange={onOpenChange} title="사람 추가">
+    <EdgeSheet open={open} onOpenChange={onOpenChange} title="사람 추가">
       <Input.Group>
         <Input.Prefix>
           <SearchIcon />
@@ -427,7 +560,7 @@ function AddPersonSheet({ open, onOpenChange, sessionId, attendances, onAdded }:
           </button>
         )}
       </div>
-    </BottomSheet>
+    </EdgeSheet>
   )
 }
 
@@ -444,6 +577,7 @@ function AttendanceSheet({ attendance, sessionId, onClose, onChanged }: Attendan
   const [draft, setDraft] = useState(0)
   // 닫히는 동안에도 글이 남아 있게 마지막으로 연 줄을 기억한다.
   const [shown, setShown] = useState<Attendance | null>(null)
+  const [confirming, setConfirming] = useState(false)
 
   useEffect(() => {
     if (!attendance) return
@@ -471,41 +605,57 @@ function AttendanceSheet({ attendance, sessionId, onClose, onChanged }: Attendan
   })
 
   return (
-    <BottomSheet
-      open={attendance !== null}
-      onOpenChange={(open) => !open && onClose()}
-      title={shown?.name ?? ''}
-      description={
-        shown
-          ? [shown.note, `${clockLabel(shown.checkedInAt)} 체크인`, shown.source === 'OFFICER' ? '임원 입력' : '직접 체크인']
-              .filter(Boolean)
-              .join(' · ')
-          : undefined
-      }
-      footer={
-        <>
-          <Button.Root variant="soft" tone="danger" size="lg" loading={remove.isPending} onClick={() => remove.mutate()}>
-            출석 취소
-          </Button.Root>
-          <Button.Root
-            size="lg"
-            disabled={draft === shown?.companions}
-            focusableWhenDisabled
-            loading={save.isPending}
-            onClick={() => save.mutate()}
-          >
-            {draft === shown?.companions ? '바꾼 것이 없어요' : draft > 0 ? `동반 ${draft}명으로 고치기` : '동반 없음으로 고치기'}
-          </Button.Root>
-        </>
-      }
-    >
-      <dl className="screen-receipt app-gap">
-        <dt>같이 온 사람</dt>
-        <dd>
-          <CompanionStepper value={draft} onChange={setDraft} />
-        </dd>
-      </dl>
-    </BottomSheet>
+    <>
+      <EdgeSheet
+        open={attendance !== null}
+        onOpenChange={(open) => !open && onClose()}
+        title={shown?.name ?? ''}
+        description={
+          shown
+            ? [shown.note, `${clockLabel(shown.checkedInAt)} 체크인`, shown.source === 'OFFICER' ? '임원 입력' : '직접 체크인']
+                .filter(Boolean)
+                .join(' · ')
+            : undefined
+        }
+        footer={
+          <>
+            <FootButton variant="soft" tone="danger" loading={remove.isPending} onClick={() => setConfirming(true)}>
+              출석 취소
+            </FootButton>
+            <FootButton
+              disabled={draft === shown?.companions}
+              focusableWhenDisabled
+              loading={save.isPending}
+              onClick={() => save.mutate()}
+            >
+              {draft === shown?.companions
+                ? '바꾼 것이 없어요'
+                : draft > 0
+                  ? `동반 ${draft}명으로 고치기`
+                  : '동반 없음으로 고치기'}
+            </FootButton>
+          </>
+        }
+      >
+        <dl className="screen-receipt app-gap">
+          <dt>같이 온 사람</dt>
+          <dd>
+            <CompanionStepper value={draft} onChange={setDraft} />
+          </dd>
+        </dl>
+      </EdgeSheet>
+      {/* 발의 왼쪽은 다른 시트에서 "그만두기" 자리라 잘못 누르기 쉽다. 한 번 더 묻는다. */}
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`${shown?.name ?? ''} 님 출석을 취소할까요?`}
+        confirmLabel="취소하기"
+        cancelLabel="그대로 두기"
+        onConfirm={() => remove.mutate()}
+      >
+        체크인한 시각이 지워져요. 다시 넣으려면 "사람 추가"로 넣어야 해요.
+      </ConfirmDialog>
+    </>
   )
 }
 
@@ -525,7 +675,7 @@ function EventsSheet({
     staleTime: 0,
   })
   return (
-    <BottomSheet open={open} onOpenChange={onOpenChange} title="변경 기록">
+    <EdgeSheet open={open} onOpenChange={onOpenChange} title="변경 기록">
       <div className="app-sheet-list">
         {events.isPending && <p className="app-note">불러오고 있어요.</p>}
         {events.error && <p className="app-note">{errorMessage(events.error)}</p>}
@@ -541,6 +691,6 @@ function EventsSheet({
           </div>
         ))}
       </div>
-    </BottomSheet>
+    </EdgeSheet>
   )
 }

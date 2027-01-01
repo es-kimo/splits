@@ -4,12 +4,14 @@ import {
   columnLabel,
   dateLabel,
   groupByMonth,
+  longDateLabel,
   monthKey,
   monthLabel,
   monthRange,
   openLabel,
   shortDateLabel,
   stampLabel,
+  tableDateLabel,
   todayInKst,
 } from './dates'
 
@@ -18,6 +20,12 @@ describe('날짜 표기', () => {
     expect(dateLabel('2027-01-03')).toBe('1월 3일 (일)')
     expect(dateLabel('2026-12-24')).toBe('12월 24일 (목)')
     expect(shortDateLabel('2027-01-03')).toBe('1월 3일')
+  })
+
+  it('표의 날짜 칸은 해가 다를 때만 해를 쓴다', () => {
+    expect(longDateLabel('2026-12-24')).toBe('2026년 12월 24일 (목)')
+    expect(tableDateLabel('2027-01-03', '2027-01-01')).toBe('1월 3일 (일)')
+    expect(tableDateLabel('2026-12-27', '2027-01-01')).toBe('2026년 12월 27일 (일)')
   })
 
   it('시트의 열 이름은 지금 쓰는 시트와 같은 모양이다', () => {
