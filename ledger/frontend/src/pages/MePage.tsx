@@ -1,17 +1,20 @@
-import { Button, Skeleton } from '@es-kimo/design-system'
+import { Button, Separator, Skeleton, Table } from '@es-kimo/design-system'
 import { useQuery } from '@tanstack/react-query'
 import { Fragment, useEffect } from 'react'
 import { Navigate } from 'react-router-dom'
 import { Head, Notice } from '../components/Screen'
-import { api, errorMessage, hasCode } from '../lib/api'
-import { dateLabel, groupByMonth, monthLabel, shortDateLabel } from '../lib/dates'
+import { PcHead, Shell } from '../components/Shell'
+import { api, errorMessage, hasCode, serverNow } from '../lib/api'
+import { dateLabel, groupByMonth, monthLabel, shortDateLabel, tableDateLabel, todayInKst } from '../lib/dates'
 import { keys } from '../lib/queries'
 import { session, useSession } from '../lib/session'
 import { companionsLabel, sessionMeta } from '../lib/sessionText'
+import { useWide } from '../lib/viewport'
 
 /** 내 출석 기록. 횟수를 먼저, 그 아래 달마다 날짜를 쓴다. */
 export function MePage() {
   const { personId } = useSession()
+  const wide = useWide()
   const mine = useQuery({
     queryKey: [...keys.mine, personId],
     queryFn: api.getMyAttendances,
@@ -43,6 +46,56 @@ export function MePage() {
 
   const items = mine.data?.items ?? []
   const latest = items[0]
+  const wait = <Skeleton.Root variant="text" />
+
+  if (wide) {
+    const today = todayInKst(serverNow())
+    return (
+      <Shell area="attendee" current="me" busy={mine.isPending}>
+        <PcHead title="내 기록" />
+        <div className="pc-summary">
+          <div>
+            <p className="screen-label">출석</p>
+            <p className="screen-figure">{mine.data ? `${items.length}회` : wait}</p>
+            <div className="screen-summary-foot">{mine.data ? `${mine.data.me.name} 님` : wait}</div>
+          </div>
+          <Separator.Root orientation="vertical" />
+          <div>
+            <p className="screen-label">마지막 출석</p>
+            <p className="screen-figure">{mine.data ? (latest ? shortDateLabel(latest.date) : '아직 없어요') : wait}</p>
+            <div className="screen-summary-foot">
+              {mine.data ? (latest ? sessionMeta(latest) : '체크인하면 여기에 쌓여요.') : wait}
+            </div>
+          </div>
+        </div>
+        {items.length > 0 && (
+          <section className="pc-section">
+            <Table.Root aria-label="출석 기록">
+              <Table.Header>
+                <Table.Row>
+                  <Table.ColumnHeader>날짜</Table.ColumnHeader>
+                  <Table.ColumnHeader>시작</Table.ColumnHeader>
+                  <Table.ColumnHeader>장소</Table.ColumnHeader>
+                  <Table.ColumnHeader align="end">같이 온 사람</Table.ColumnHeader>
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {items.map((item) => (
+                  <Table.Row key={item.sessionId}>
+                    <Table.RowHeader>{tableDateLabel(item.date, today)}</Table.RowHeader>
+                    <Table.Cell>{item.startTime}</Table.Cell>
+                    <Table.Cell>{item.place}</Table.Cell>
+                    <Table.Cell align="end">{item.companions > 0 ? `${item.companions}명` : ''}</Table.Cell>
+                  </Table.Row>
+                ))}
+              </Table.Body>
+            </Table.Root>
+          </section>
+        )}
+      </Shell>
+    )
+  }
+
   return (
     <div className="screen">
       <Head title="내 기록" back="/" />

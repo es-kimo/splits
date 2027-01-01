@@ -1,16 +1,18 @@
-import { Badge, Button, Field, Input, Menu, Switch, Textarea } from '@es-kimo/design-system'
+import { Badge, Button, Field, Input, Menu, Switch, Table, Textarea, Toolbar } from '@es-kimo/design-system'
 import { PlusIcon, SearchIcon, XIcon } from '@es-kimo/design-system/icons'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { AdminTabs } from '../../components/AdminTabs'
 import { Head } from '../../components/Screen'
-import { BottomSheet, ConfirmDialog, FormSheet } from '../../components/Sheets'
+import { PcHead, Shell } from '../../components/Shell'
+import { ConfirmDialog, EdgeSheet, FootButton, FormSheet } from '../../components/Sheets'
 import { useToast } from '../../components/Toasts'
 import { api, errorMessage, hasCode } from '../../lib/api'
 import { shortDateLabel } from '../../lib/dates'
 import { keys, useAdminPeople } from '../../lib/queries'
 import { cleanName, parseBulkNames } from '../../lib/search'
 import type { AdminPerson } from '../../lib/types'
+import { useWide } from '../../lib/viewport'
 
 type Dialog = 'add' | 'bulk' | null
 
@@ -21,6 +23,7 @@ export function PeoplePage() {
   const [query, setQuery] = useState('')
   const [dialog, setDialog] = useState<Dialog>(null)
   const [pickedId, setPickedId] = useState<number | null>(null)
+  const wide = useWide()
   const people = useAdminPeople(query)
   const list = people.data ?? []
   const picked = list.find((person) => person.id === pickedId) ?? null
@@ -49,6 +52,140 @@ export function PeoplePage() {
   })
   const addExists = hasCode(add.error, 'PERSON_EXISTS')
 
+  const openAdd = () => {
+    add.reset()
+    setDialog('add')
+  }
+  const openBulk = () => {
+    bulk.reset()
+    setDialog('bulk')
+  }
+  const lastSeen = (person: AdminPerson) =>
+    person.lastAttendedOn ? shortDateLabel(person.lastAttendedOn) : '출석 없음'
+  const nobody = query.trim()
+    ? `찾는 이름이 없어요. ${wide ? '"한 명 추가"로' : '위의 더하기 버튼으로'} 추가할 수 있어요.`
+    : '아직 아무도 없어요. 명단을 한꺼번에 붙여넣을 수 있어요.'
+
+  const sheets = (
+    <>
+      <FormSheet
+        open={dialog === 'add'}
+        onOpenChange={(open) => !open && setDialog(null)}
+        title="한 명 추가"
+        submitLabel="추가하기"
+        pending={add.isPending}
+        error={add.error && !addExists ? errorMessage(add.error) : null}
+        fieldErrors={addExists ? { name: errorMessage(add.error) } : undefined}
+        onSubmit={(values) => {
+          const note = cleanName(values.note ?? '')
+          add.mutate({ name: cleanName(values.name ?? ''), ...(note ? { note } : {}) })
+        }}
+      >
+        <Field.Root name="name" validate={(value) => (cleanName(String(value ?? '')) ? null : '이름을 적어 주세요.')}>
+          <Field.Label>이름</Field.Label>
+          <Input.Root defaultValue={cleanName(query)} autoComplete="off" maxLength={40} />
+          <Field.Error />
+        </Field.Root>
+        <Field.Root name="note">
+          <Field.Label>소속이나 별명</Field.Label>
+          <Input.Root autoComplete="off" maxLength={40} />
+          <Field.Description>같은 이름이 있으면 꼭 적어 주세요.</Field.Description>
+        </Field.Root>
+        </FormSheet>
+
+        <FormSheet
+        open={dialog === 'bulk'}
+        onOpenChange={(open) => !open && setDialog(null)}
+        title="여러 명 한꺼번에 넣기"
+        description="한 줄에 한 명씩 적어 주세요. 이미 있는 이름은 건너뛰어요."
+        submitLabel="넣기"
+        pending={bulk.isPending}
+        error={bulk.error ? errorMessage(bulk.error) : null}
+        onSubmit={(values) => bulk.mutate(parseBulkNames(values.names ?? ''))}
+      >
+        <Field.Root
+          name="names"
+          validate={(value) => (parseBulkNames(String(value ?? '')).length > 0 ? null : '이름을 한 명 이상 적어 주세요.')}
+        >
+          <Field.Label>이름</Field.Label>
+          <Textarea.Root rows={8} autoComplete="off" />
+          <Field.Error />
+        </Field.Root>
+        </FormSheet>
+
+        <PersonSheet
+        person={picked}
+        onClose={() => setPickedId(null)}
+        onChanged={(message) => {
+          refresh()
+          toast(message)
+        }}
+      />
+    </>
+  )
+
+  if (wide) {
+    return (
+      <Shell area="admin" current="people" busy={people.isPending}>
+        <PcHead title="사람">
+          <Button.Root variant="soft" size="sm" onClick={openBulk}>
+            여러 명 넣기
+          </Button.Root>
+          <Button.Root size="sm" onClick={openAdd}>
+            <PlusIcon />한 명 추가
+          </Button.Root>
+        </PcHead>
+        <Toolbar.Root aria-label="명단 도구" className="pc-tools">
+          <Input.Group size="sm" className="pc-history-search">
+            <Input.Prefix>
+              <SearchIcon />
+            </Input.Prefix>
+            <Toolbar.Input
+              type="search"
+              aria-label="이름 찾기"
+              placeholder="이름으로 찾기"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </Input.Group>
+          {people.data && <span className="pc-history-count">{list.length}명</span>}
+        </Toolbar.Root>
+        <Table.Root aria-label={query.trim() ? '찾은 사람' : '모든 사람'}>
+          <Table.Header>
+            <Table.Row>
+              <Table.ColumnHeader>이름</Table.ColumnHeader>
+              <Table.ColumnHeader>소속이나 별명</Table.ColumnHeader>
+              <Table.ColumnHeader>마지막 출석</Table.ColumnHeader>
+              <Table.ColumnHeader align="end">출석</Table.ColumnHeader>
+            </Table.Row>
+          </Table.Header>
+          <Table.Body aria-live="polite">
+            {list.map((person) => (
+              <Table.Row key={person.id}>
+                <Table.RowHeader>
+                  <span className="app-name-cell">
+                    <Table.RowTrigger onClick={() => setPickedId(person.id)}>{person.name}</Table.RowTrigger>
+                    {!person.active && <Badge.Root size="sm">쓰지 않음</Badge.Root>}
+                  </span>
+                </Table.RowHeader>
+                <Table.Cell>{person.note}</Table.Cell>
+                <Table.Cell>{lastSeen(person)}</Table.Cell>
+                <Table.Cell numeric>{person.attendCount}회</Table.Cell>
+              </Table.Row>
+            ))}
+          </Table.Body>
+        </Table.Root>
+        {people.error !== null && (
+          <p className="app-note app-gap" role="alert">
+            {errorMessage(people.error)}
+          </p>
+        )}
+        {people.data && list.length === 0 && <p className="app-note app-gap">{nobody}</p>}
+        {sheets}
+      </Shell>
+    )
+  }
+
   return (
     <div className="screen">
       <Head
@@ -64,22 +201,8 @@ export function PeoplePage() {
             <Menu.Portal>
               <Menu.Positioner align="end" sideOffset={4}>
                 <Menu.Popup>
-                  <Menu.Item
-                    onClick={() => {
-                      add.reset()
-                      setDialog('add')
-                    }}
-                  >
-                    한 명 추가
-                  </Menu.Item>
-                  <Menu.Item
-                    onClick={() => {
-                      bulk.reset()
-                      setDialog('bulk')
-                    }}
-                  >
-                    여러 명 한꺼번에 넣기
-                  </Menu.Item>
+                  <Menu.Item onClick={openAdd}>한 명 추가</Menu.Item>
+                  <Menu.Item onClick={openBulk}>여러 명 한꺼번에 넣기</Menu.Item>
                 </Menu.Popup>
               </Menu.Positioner>
             </Menu.Portal>
@@ -122,11 +245,7 @@ export function PeoplePage() {
           {people.data && list.length === 0 && (
             <div className="screen-row">
               <div className="screen-row-main">
-                <div className="screen-row-meta">
-                  {query.trim()
-                    ? '찾는 이름이 없어요. 위의 더하기 버튼으로 추가할 수 있어요.'
-                    : '아직 아무도 없어요. 명단을 한꺼번에 붙여넣을 수 있어요.'}
-                </div>
+                <div className="screen-row-meta">{nobody}</div>
               </div>
             </div>
           )}
@@ -143,7 +262,7 @@ export function PeoplePage() {
                   {!person.active && <Badge.Root size="sm">쓰지 않음</Badge.Root>}
                 </div>
                 <div className="screen-row-meta">
-                  {[person.note, person.lastAttendedOn ? `마지막 출석 ${shortDateLabel(person.lastAttendedOn)}` : '출석 없음']
+                  {[person.note, person.lastAttendedOn ? `마지막 출석 ${lastSeen(person)}` : lastSeen(person)]
                     .filter(Boolean)
                     .join(' · ')}
                 </div>
@@ -155,59 +274,7 @@ export function PeoplePage() {
       </main>
       <AdminTabs current="people" />
 
-      <FormSheet
-        open={dialog === 'add'}
-        onOpenChange={(open) => !open && setDialog(null)}
-        title="한 명 추가"
-        submitLabel="추가하기"
-        pending={add.isPending}
-        error={add.error && !addExists ? errorMessage(add.error) : null}
-        fieldErrors={addExists ? { name: errorMessage(add.error) } : undefined}
-        onSubmit={(values) => {
-          const note = cleanName(values.note ?? '')
-          add.mutate({ name: cleanName(values.name ?? ''), ...(note ? { note } : {}) })
-        }}
-      >
-        <Field.Root name="name" validate={(value) => (cleanName(String(value ?? '')) ? null : '이름을 적어 주세요.')}>
-          <Field.Label>이름</Field.Label>
-          <Input.Root defaultValue={cleanName(query)} autoComplete="off" maxLength={40} />
-          <Field.Error />
-        </Field.Root>
-        <Field.Root name="note">
-          <Field.Label>소속이나 별명</Field.Label>
-          <Input.Root autoComplete="off" maxLength={40} />
-          <Field.Description>같은 이름이 있으면 꼭 적어 주세요.</Field.Description>
-        </Field.Root>
-      </FormSheet>
-
-      <FormSheet
-        open={dialog === 'bulk'}
-        onOpenChange={(open) => !open && setDialog(null)}
-        title="여러 명 한꺼번에 넣기"
-        description="한 줄에 한 명씩 적어 주세요. 이미 있는 이름은 건너뛰어요."
-        submitLabel="넣기"
-        pending={bulk.isPending}
-        error={bulk.error ? errorMessage(bulk.error) : null}
-        onSubmit={(values) => bulk.mutate(parseBulkNames(values.names ?? ''))}
-      >
-        <Field.Root
-          name="names"
-          validate={(value) => (parseBulkNames(String(value ?? '')).length > 0 ? null : '이름을 한 명 이상 적어 주세요.')}
-        >
-          <Field.Label>이름</Field.Label>
-          <Textarea.Root rows={8} autoComplete="off" />
-          <Field.Error />
-        </Field.Root>
-      </FormSheet>
-
-      <PersonSheet
-        person={picked}
-        onClose={() => setPickedId(null)}
-        onChanged={(message) => {
-          refresh()
-          toast(message)
-        }}
-      />
+      {sheets}
     </div>
   )
 }
@@ -262,15 +329,15 @@ function PersonSheet({ person, onClose, onChanged }: PersonSheetProps) {
     const others = (candidates.data ?? []).filter((candidate) => candidate.id !== shown?.id && candidate.active)
     return (
       <>
-        <BottomSheet
+        <EdgeSheet
           open={open}
           onOpenChange={(next) => !next && onClose()}
           title="누구와 합칠까요?"
           description={`${shown?.name} 님의 출석이 고른 사람에게 옮겨지고, ${shown?.name} 님은 명단에서 빠져요.`}
           footer={
-            <Button.Root variant="soft" tone="neutral" size="lg" onClick={() => setMerging(false)}>
+            <FootButton variant="soft" tone="neutral" onClick={() => setMerging(false)}>
               돌아가기
-            </Button.Root>
+            </FootButton>
           }
         >
           <div className="app-gap">
@@ -309,7 +376,7 @@ function PersonSheet({ person, onClose, onChanged }: PersonSheetProps) {
                 </button>
               ))}
           </div>
-        </BottomSheet>
+        </EdgeSheet>
         <ConfirmDialog
           open={target !== null}
           onOpenChange={(next) => !next && setTarget(null)}
@@ -350,9 +417,9 @@ function PersonSheet({ person, onClose, onChanged }: PersonSheetProps) {
         )
       }
       secondary={
-        <Button.Root variant="soft" tone="neutral" size="lg" onClick={() => setMerging(true)}>
+        <FootButton variant="soft" tone="neutral" onClick={() => setMerging(true)}>
           합치기
-        </Button.Root>
+        </FootButton>
       }
     >
       <Field.Root name="name" validate={(value) => (cleanName(String(value ?? '')) ? null : '이름을 적어 주세요.')}>

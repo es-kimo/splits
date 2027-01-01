@@ -34,6 +34,19 @@ export function shortDateLabel(date: string): string {
   return `${month}월 ${day}일`
 }
 
+/** 2027-01-03 → "2027년 1월 3일 (일)". 달력의 트리거처럼 해까지 말해야 하는 자리에 쓴다. */
+export function longDateLabel(date: string): string {
+  return `${parseYmd(date).year}년 ${dateLabel(date)}`
+}
+
+/**
+ * 표의 날짜 칸. 달로 묶지 않은 목록에서 해가 바뀌면 해를 같이 쓴다.
+ * [today]와 같은 해면 "1월 3일 (일)", 다른 해면 "2026년 12월 27일 (일)".
+ */
+export function tableDateLabel(date: string, today: string): string {
+  return parseYmd(date).year === parseYmd(today).year ? dateLabel(date) : longDateLabel(date)
+}
+
 /** 시트의 열 이름. 2027-01-03, 10:30 → "1월3일(10:30)" */
 export function columnLabel(date: string, startTime: string): string {
   const { month, day } = parseYmd(date)

@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom'
 
 export type AdminTab = 'board' | 'sessions' | 'people' | 'settings'
 
-const TABS = [
+/** 임원 화면의 항목. 좁은 화면의 하단 탭과 넓은 화면의 왼쪽 내비게이션이 같은 항목을 같은 순서로 쓴다. */
+export const ADMIN_NAV = [
   { id: 'board', to: '/admin', label: '현황', Icon: HouseIcon },
   { id: 'sessions', to: '/admin/sessions', label: '회차', Icon: CalendarIcon },
   { id: 'people', to: '/admin/people', label: '사람', Icon: UsersIcon },
@@ -16,7 +17,7 @@ export function AdminTabs({ current }: { current: AdminTab }) {
   return (
     <Nav.Root aria-label="임원 메뉴" className="screen-nav">
       <Nav.List>
-        {TABS.map(({ id, to, label, Icon }) => (
+        {ADMIN_NAV.map(({ id, to, label, Icon }) => (
           <Nav.Item key={id}>
             <Nav.Link render={<Link to={to} />} current={id === current}>
               <Icon />

@@ -1,7 +1,18 @@
 import { Alert, AlertDialog, Button, Form, Sheet } from '@es-kimo/design-system'
-import { useId, useRef, type ReactNode } from 'react'
+import { XIcon } from '@es-kimo/design-system/icons'
+import { useId, useRef, type ComponentProps, type ReactNode } from 'react'
+import { useWide } from '../lib/viewport'
 
-interface BottomSheetProps {
+/**
+ * 발에 놓는 버튼. 좁은 화면은 lg, 넓은 화면은 md다.
+ * 넓은 화면에서는 lg(52) 버튼을 쓰지 않는다.
+ */
+export function FootButton(props: ComponentProps<typeof Button.Root>) {
+  const wide = useWide()
+  return <Button.Root size={wide ? 'md' : 'lg'} {...props} />
+}
+
+interface EdgeSheetProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
@@ -11,10 +22,14 @@ interface BottomSheetProps {
   footer?: ReactNode
 }
 
-/** 아래에서 올라오는 시트. 머리·몸·발로 나누고 몸만 스크롤된다. */
-export function BottomSheet({ open, onOpenChange, title, description, children, footer }: BottomSheetProps) {
+/**
+ * 가장자리에 붙는 시트. 좁은 화면은 아래에서, 넓은 화면은 오른쪽에서 나온다.
+ * 머리·몸·발로 나누고 몸만 스크롤된다. 옆 시트에는 손잡이 대신 닫기 버튼이 있다.
+ */
+export function EdgeSheet({ open, onOpenChange, title, description, children, footer }: EdgeSheetProps) {
+  const wide = useWide()
   return (
-    <Sheet.Root open={open} onOpenChange={onOpenChange}>
+    <Sheet.Root open={open} onOpenChange={onOpenChange} swipeDirection={wide ? 'right' : 'down'}>
       <Sheet.Portal>
         <Sheet.Backdrop />
         <Sheet.Viewport>
@@ -22,8 +37,13 @@ export function BottomSheet({ open, onOpenChange, title, description, children, 
             <Sheet.Content>
               <Sheet.Header>
                 <Sheet.Title>{title}</Sheet.Title>
+                {wide && (
+                  <Sheet.Close render={<Button.Root variant="ghost" tone="neutral" size="sm" />} aria-label="닫기">
+                    <XIcon />
+                  </Sheet.Close>
+                )}
               </Sheet.Header>
-              <Sheet.Body>
+              <Sheet.Body className={wide ? 'pc-sheet' : undefined}>
                 {description && <Sheet.Description>{description}</Sheet.Description>}
                 {children}
               </Sheet.Body>
@@ -36,7 +56,43 @@ export function BottomSheet({ open, onOpenChange, title, description, children, 
   )
 }
 
-interface FormSheetProps extends Omit<BottomSheetProps, 'footer' | 'children'> {
+interface QuestionSheetProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** 물음 한 줄. */
+  title: string
+  description?: ReactNode
+  /** 1:2로 나뉘는 두 답. 주 행동이 넓은 쪽이다. */
+  children: ReactNode
+}
+
+/** 보내기 전에 한 번 묻는 시트. 좁은 화면은 물음 → 설명 → 버튼을 한 덩이로 올린다. */
+export function QuestionSheet({ open, onOpenChange, title, description, children }: QuestionSheetProps) {
+  const wide = useWide()
+  if (wide) {
+    return (
+      <EdgeSheet open={open} onOpenChange={onOpenChange} title={title} description={description} footer={children} />
+    )
+  }
+  return (
+    <Sheet.Root open={open} onOpenChange={onOpenChange}>
+      <Sheet.Portal>
+        <Sheet.Backdrop />
+        <Sheet.Viewport>
+          <Sheet.Popup>
+            <Sheet.Content>
+              <Sheet.Title>{title}</Sheet.Title>
+              {description && <Sheet.Description>{description}</Sheet.Description>}
+              <div className="screen-actions app-gap">{children}</div>
+            </Sheet.Content>
+          </Sheet.Popup>
+        </Sheet.Viewport>
+      </Sheet.Portal>
+    </Sheet.Root>
+  )
+}
+
+interface FormSheetProps extends Omit<EdgeSheetProps, 'footer' | 'children'> {
   submitLabel: string
   pending?: boolean
   /** 어느 칸의 잘못도 아닌 오류. 폼 위에 알림으로 말한다. */
@@ -49,7 +105,7 @@ interface FormSheetProps extends Omit<BottomSheetProps, 'footer' | 'children'> {
   secondary?: ReactNode
 }
 
-/** 시트 안의 폼. 발의 버튼이 폼을 보낸다. */
+/** 시트 안의 폼. 발의 버튼이 폼을 보낸다. 넓은 화면에서도 이름표는 칸 위에 둔다. */
 export function FormSheet({
   submitLabel,
   pending = false,
@@ -62,14 +118,14 @@ export function FormSheet({
 }: FormSheetProps) {
   const formId = useId()
   return (
-    <BottomSheet
+    <EdgeSheet
       {...sheet}
       footer={
         <>
           {secondary}
-          <Button.Root type="submit" form={formId} size="lg" loading={pending}>
+          <FootButton type="submit" form={formId} loading={pending}>
             {submitLabel}
-          </Button.Root>
+          </FootButton>
         </>
       }
     >
@@ -92,7 +148,7 @@ export function FormSheet({
         )}
         {children}
       </Form.Root>
-    </BottomSheet>
+    </EdgeSheet>
   )
 }
 

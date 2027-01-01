@@ -1,12 +1,13 @@
-import { Button, Calendar, Field, Input } from '@es-kimo/design-system'
-import { ChevronLeftIcon, ChevronRightIcon } from '@es-kimo/design-system/icons'
+import { Calendar, Field, Input, Popover } from '@es-kimo/design-system'
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '@es-kimo/design-system/icons'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api, errorMessage, serverNow } from '../lib/api'
-import { shortDateLabel, todayInKst } from '../lib/dates'
+import { longDateLabel, shortDateLabel, todayInKst } from '../lib/dates'
 import { keys } from '../lib/queries'
 import type { Session } from '../lib/types'
-import { BottomSheet } from './Sheets'
+import { useWide } from '../lib/viewport'
+import { EdgeSheet, FootButton } from './Sheets'
 
 interface SessionFormSheetProps {
   open: boolean
@@ -18,12 +19,18 @@ interface SessionFormSheetProps {
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 
-/** 회차의 날짜, 시작 시각, 장소. 달력은 시트 안에 놓고 발의 버튼을 눌러야 정해진다. */
+/**
+ * 회차의 날짜, 시작 시각, 장소.
+ * 달력은 하나이고 그릇만 다르다. 좁은 화면은 시트 안에 펼쳐 두고, 넓은 화면은 트리거 아래 팝오버에서 누르면 바로 정해진다.
+ * 어느 쪽이든 회차는 발의 버튼을 눌러야 저장된다.
+ */
 export function SessionFormSheet({ open, onOpenChange, session, onSaved }: SessionFormSheetProps) {
   const queryClient = useQueryClient()
+  const wide = useWide()
   const [date, setDate] = useState<string | null>(null)
   const [startTime, setStartTime] = useState('10:30')
   const [place, setPlace] = useState('')
+  const [picking, setPicking] = useState(false)
 
   // 열 때마다 그 회차의 값(또는 빈 값)에서 다시 시작한다.
   useEffect(() => {
@@ -31,6 +38,7 @@ export function SessionFormSheet({ open, onOpenChange, session, onSaved }: Sessi
     setDate(session?.date ?? null)
     setStartTime(session?.startTime ?? '10:30')
     setPlace(session?.place ?? '')
+    setPicking(false)
   }, [open, session])
 
   const save = useMutation({
@@ -53,44 +61,69 @@ export function SessionFormSheet({ open, onOpenChange, session, onSaved }: Sessi
   const timeOk = TIME_PATTERN.test(startTime)
   const reason = date === null ? '날짜를 골라 주세요' : !timeOk ? '시작 시각을 적어 주세요' : null
   const verb = session ? '고치기' : '만들기'
+  const today = todayInKst(serverNow())
+
+  const calendar = (onPick: (value: string) => void) => (
+    <Calendar.Root
+      className={wide ? undefined : 'screen-sheet-calendar'}
+      fill={!wide}
+      today={today}
+      value={date}
+      onValueChange={onPick}
+      defaultMonth={(date ?? session?.date ?? today).slice(0, 7)}
+    >
+      <Calendar.Header>
+        <Calendar.Heading />
+        <Calendar.PrevButton>
+          <ChevronLeftIcon />
+        </Calendar.PrevButton>
+        <Calendar.NextButton>
+          <ChevronRightIcon />
+        </Calendar.NextButton>
+      </Calendar.Header>
+      <Calendar.Grid />
+    </Calendar.Root>
+  )
 
   return (
-    <BottomSheet
+    <EdgeSheet
       open={open}
       onOpenChange={onOpenChange}
       title={session ? '회차 고치기' : '새 회차'}
       footer={
-        <Button.Root
-          size="lg"
+        <FootButton
           disabled={reason !== null}
           focusableWhenDisabled
           loading={save.isPending}
           onClick={() => save.mutate()}
         >
           {reason ?? `${shortDateLabel(date as string)} ${startTime}으로 ${verb}`}
-        </Button.Root>
+        </FootButton>
       }
     >
-      <Calendar.Root
-        className="screen-sheet-calendar"
-        fill
-        today={todayInKst(serverNow())}
-        value={date}
-        onValueChange={setDate}
-        defaultMonth={(session?.date ?? todayInKst(serverNow())).slice(0, 7)}
-      >
-        <Calendar.Header>
-          <Calendar.Heading />
-          <Calendar.PrevButton>
-            <ChevronLeftIcon />
-          </Calendar.PrevButton>
-          <Calendar.NextButton>
-            <ChevronRightIcon />
-          </Calendar.NextButton>
-        </Calendar.Header>
-        <Calendar.Grid />
-      </Calendar.Root>
-      <div className="app-stack">
+      {!wide && calendar(setDate)}
+      <div className={wide ? 'pc-sheet-form' : 'app-stack'}>
+        {wide && (
+          <Field.Root>
+            <Field.Label>날짜</Field.Label>
+            <Popover.Root open={picking} onOpenChange={setPicking}>
+              <Popover.Trigger render={<Calendar.Trigger placeholder={date === null} />}>
+                {date === null ? '날짜 고르기' : longDateLabel(date)}
+                <CalendarIcon />
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Positioner align="start" sideOffset={4}>
+                  <Popover.Popup className="pc-calendar" aria-label="날짜 고르기">
+                    {calendar((value) => {
+                      setDate(value)
+                      setPicking(false)
+                    })}
+                  </Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            </Popover.Root>
+          </Field.Root>
+        )}
         <Field.Root invalid={!timeOk}>
           <Field.Label>시작 시각</Field.Label>
           <Input.Root type="time" value={startTime} onValueChange={(value) => setStartTime(value)} />
@@ -107,6 +140,6 @@ export function SessionFormSheet({ open, onOpenChange, session, onSaved }: Sessi
           </p>
         )}
       </div>
-    </BottomSheet>
+    </EdgeSheet>
   )
 }
