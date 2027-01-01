@@ -144,6 +144,12 @@ cd ledger/frontend && npm install && npm run dev
 curl -s -X POST http://localhost:8091/api/v1/bootstrap/clubs -H 'Content-Type: application/json' -H 'X-Bootstrap-Secret: local-bootstrap' -d '{"name":"테스트 클럽","adminPin":"2468"}' -w '\n%{http_code} %{content_type}\n'
 ```
 
+## 아직 없는 것
+
+- 배포 구성. 주소가 정해지지 않아 `frontend/wrangler.jsonc`의 주소는 임시값이고, 운영용 compose와 배포 워크플로는 없어요.
+- 넓은 화면 배치. PC에서는 좁은 화면이 가운데 기둥으로 보여요.
+- 요금, 입금 대조, 미납(2단계).
+
 ## 테스트
 
 ```bash
@@ -154,4 +160,6 @@ cd ledger/backend && ./gradlew test
 cd ledger/frontend && npm test && npm run build
 ```
 
+- 백엔드 테스트는 실제 마이그레이션(`V1__init.sql`)으로 H2에 스키마를 만들어 돌리고, 시계를 옮겨 가며 회차 상태를 확인해요.
+- 프런트는 화면 렌더링 테스트를 두지 않고, 순수 로직(날짜 표기, 상태 문구, 출석 글과 표 만들기, 검색어 정리)만 테스트해요.
 - 테스트 데이터의 이름은 모두 가상이에요. **저장소가 공개라서 실제 명단, 카톡 내보내기 파일, 거래내역은 넣지 않아요.**

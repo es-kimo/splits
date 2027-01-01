@@ -1,0 +1,90 @@
+/*
+ * 이 앱만의 배치. screens.css와 같이 @layer 밖에 두고 값은 토큰만 쓴다.
+ * 넓은 화면의 배치는 아직 그리지 않았다. 좁은 화면을 시트와 같은 폭의 기둥으로 보여준다.
+ */
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background-color: var(--ds-color-bg-subtle);
+}
+
+#root {
+  /* 시트의 폭(32rem)과 같다. */
+  max-width: calc(8 * var(--ds-space-16));
+  margin-inline: auto;
+}
+
+/* 머리의 양 끝 자리. 뒤로 가기는 앞, 메뉴는 뒤. */
+.app-head-start {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.app-head-end {
+  grid-row: 1;
+  grid-column: 3;
+}
+
+.screen-head[data-root] .app-head-end {
+  grid-column: 2;
+}
+
+/* 임원이 적은 안내 글은 줄바꿈을 그대로 둔다. */
+.app-notice {
+  margin: 0;
+  color: var(--ds-color-fg-default);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.app-note {
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-sm);
+}
+
+.app-gap {
+  margin-top: var(--ds-space-4);
+}
+
+/* 목록 위의 찾기 칸. */
+.app-search {
+  padding: var(--ds-space-3) var(--ds-space-4) var(--ds-space-1);
+}
+
+/* 요약의 이름표 옆에 상태를 붙인다. */
+.app-label-line {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+/* 시트 안에 세로로 쌓는 칸. */
+.app-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-6);
+}
+
+/* 시트의 몸에 놓은 목록은 시트의 여백을 그대로 쓴다. */
+.app-sheet-list {
+  margin-top: var(--ds-space-2);
+}
+
+/* 결과 화면의 영수증과 그 아래 구역 사이. */
+.app-result-end {
+  padding-bottom: var(--ds-space-8);
+}
+
+/* 줄 끝의 횟수와 날짜. */
+.app-row-end {
+  flex: none;
+  text-align: end;
+}
+
+/* 줄 버튼의 아래 선이 둥근 모서리를 따라 휘지 않게 한다. 눌렀을 때의 면은 그대로 깔린다. */
+.pc-row-button {
+  border-radius: 0;
+}

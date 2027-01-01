@@ -1,0 +1,1240 @@
+/*
+ * The layout of a screen: head, body and foot, bands and hairlines instead of cards, and the
+ * same screen on a wide one. It is not part of the package. Like any consumer's CSS it sits
+ * outside the `ds` layers, so it wins over the components without raising specificity, and
+ * every value is a token. `SCREENS.md` carries this file whole (`pnpm generate`).
+ */
+.screen {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100dvh;
+  /* The smallest thing a finger can hit: icon buttons in the head, text links, option rows. */
+  --screen-touch: calc(var(--ds-space-10) + var(--ds-space-1));
+
+  background-color: var(--ds-color-bg-canvas);
+  color: var(--ds-color-fg-default);
+  font-family: var(--ds-font-family-sans);
+  letter-spacing: var(--ds-font-tracking-snug);
+  font-size: var(--ds-font-size-md);
+  line-height: var(--ds-font-leading-normal);
+  word-break: keep-all;
+}
+
+/* Resets are kept at the lowest specificity so every rule below can override them. */
+:where(.screen) :where(h1, h2, p) {
+  margin: 0;
+}
+
+/*
+ * A plain link reads as its text. A component drawn as a link (a button, a row of the navigation)
+ * keeps the color the component gives it: this file is outside the layers, so `inherit` here
+ * would win over a solid button's white.
+ */
+:where(.screen a:not([class*="ds-"])) {
+  color: inherit;
+}
+
+:where(.screen a) {
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+
+  &:focus-visible {
+    outline: 2px solid var(--ds-color-border-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Head: the name of the screen, one line. */
+.screen-head {
+  display: grid;
+  flex: none;
+  grid-template-columns: var(--screen-touch) minmax(0, 1fr) var(--screen-touch);
+  align-items: center;
+  height: var(--ds-size-control-lg);
+  padding-inline: var(--ds-space-1);
+  border-bottom: 1px solid var(--ds-color-border-subtle);
+
+  & h1 {
+    grid-column: 2;
+    font-size: var(--ds-font-size-lg);
+    font-weight: var(--ds-font-weight-semibold);
+    text-align: center;
+  }
+
+  /* A root screen has no way back, so its name starts at the edge and may be larger. */
+  &[data-root] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline-start: var(--ds-space-4);
+    border-bottom: 0;
+
+    & h1 {
+      grid-column: 1;
+      font-size: var(--ds-font-size-2xl);
+      font-weight: var(--ds-font-weight-bold);
+      letter-spacing: var(--ds-font-tracking-tight);
+      text-align: start;
+    }
+  }
+}
+
+.screen-icon-button {
+  --ds-button-height: var(--screen-touch);
+  --ds-button-icon-size: var(--ds-size-icon-lg);
+}
+
+.screen-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.screen-section {
+  padding: var(--ds-space-4);
+}
+
+/* Sections are separated by a band, rows by a hairline. Nothing is wrapped in a card. */
+.screen-band {
+  flex: none;
+  height: var(--ds-space-2);
+  background-color: var(--ds-color-bg-subtle);
+}
+
+.screen-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-4) var(--ds-space-4) var(--ds-space-1);
+
+  & h2 {
+    font-size: var(--ds-font-size-xl);
+    font-weight: var(--ds-font-weight-semibold);
+    line-height: var(--ds-font-leading-snug);
+    letter-spacing: var(--ds-font-tracking-tight);
+  }
+
+  /* A way to the whole list, and the count the section is about. */
+  & a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ds-size-control-sm);
+    /* Tall enough to touch without making the heading row taller. */
+    margin-block: calc(-1 * var(--ds-space-2));
+    color: var(--ds-color-fg-subtle);
+    font-size: var(--ds-font-size-xs);
+  }
+
+  & span {
+    color: var(--ds-color-fg-muted);
+    font-size: var(--ds-font-size-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  & strong {
+    color: var(--ds-color-accent-fg);
+    font-weight: var(--ds-font-weight-bold);
+  }
+}
+
+/* A mark that has to read at a glance (three dots, a check) is drawn heavier than a line icon. */
+.screen-heavy {
+  --ds-icon-stroke: var(--ds-stroke-mark);
+}
+
+/* Summary: label, big number, one line of explanation. */
+.screen-label {
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-sm);
+}
+
+.screen-figure {
+  font-size: var(--ds-font-size-4xl);
+  font-weight: var(--ds-font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-font-leading-snug);
+  letter-spacing: var(--ds-font-tracking-tight);
+}
+
+.screen-summary-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  min-height: var(--ds-size-control-sm);
+  margin-top: var(--ds-space-2);
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-sm);
+}
+
+/* What a button turns into once its job is done: the answer stays where the question was. */
+.screen-done {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  height: var(--ds-size-control-sm);
+  color: var(--ds-color-accent-fg);
+  font-size: var(--ds-font-size-sm);
+  font-weight: var(--ds-font-weight-semibold);
+
+  --ds-icon-stroke: var(--ds-stroke-mark);
+}
+
+/* Already done by someone else: said quietly, with a check. */
+.screen-sent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-sm);
+}
+
+.screen-tabs {
+  padding-inline: var(--ds-space-4);
+}
+
+.screen-list {
+  padding-inline: var(--ds-space-4);
+}
+
+/* A row: name and one line of meta on the left, the number on the right, a hairline below. */
+.screen-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  box-sizing: border-box;
+  min-height: var(--ds-size-control-lg);
+  padding-block: var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-color-border-subtle);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  /* A setting carries a control instead of a number, so it sits a little tighter. */
+  &[data-setting] {
+    padding-block: var(--ds-space-2);
+  }
+
+  /* A row that leads somewhere answers the press with a surface that reaches past its text. */
+  &[href] {
+    margin-inline: calc(-1 * var(--ds-space-2));
+    padding-inline: var(--ds-space-2);
+    border-radius: var(--ds-radius-md);
+    transition: background-color var(--ds-duration-fast) var(--ds-easing-out);
+
+    &:active {
+      background-color: var(--ds-color-neutral-subtle);
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: var(--ds-color-bg-subtle);
+      }
+    }
+  }
+}
+
+.screen-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.screen-row-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-1-5);
+  font-weight: var(--ds-font-weight-semibold);
+}
+
+/* A setting or a menu row names a thing rather than an item of content, so it is not bold. */
+.screen-row-label {
+  display: block;
+}
+
+.screen-row-meta {
+  color: var(--ds-color-fg-subtle);
+  font-size: var(--ds-font-size-xs);
+  font-weight: var(--ds-font-weight-regular);
+}
+
+.screen-row-end {
+  text-align: end;
+}
+
+/* Numbers sit on the right in the weight of a title, with the sign and the unit at the same size. */
+.screen-amount {
+  font-size: var(--ds-font-size-lg);
+  font-weight: var(--ds-font-weight-bold);
+  font-variant-numeric: tabular-nums;
+
+  &[data-kind="in"] {
+    color: var(--ds-color-accent-fg);
+  }
+
+  &[data-kind="done"] {
+    color: var(--ds-color-fg-subtle);
+  }
+}
+
+/* The bar sits right under the count it draws. */
+.screen-progress {
+  margin-bottom: var(--ds-space-1);
+}
+
+/* A receipt: names on the left, numbers on the right, a stronger line only above the total. */
+.screen-receipt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: var(--ds-space-3);
+  margin: 0;
+  font-size: var(--ds-font-size-md);
+
+  & dt {
+    color: var(--ds-color-fg-muted);
+  }
+
+  & dd {
+    margin: 0;
+    padding-inline-start: var(--ds-space-4);
+    font-weight: var(--ds-font-weight-medium);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  & strong {
+    font-weight: var(--ds-font-weight-bold);
+  }
+
+  /* The line the whole receipt leads to is a step larger. */
+  & [data-lead] {
+    font-size: var(--ds-font-size-xl);
+  }
+
+  & [data-total] {
+    padding-top: var(--ds-space-3);
+    border-top: 1px solid var(--ds-color-border-default);
+  }
+
+  & dd[data-total] {
+    font-weight: var(--ds-font-weight-bold);
+  }
+
+  /* The one line that matters most takes the accent. */
+  & dd[data-strong] {
+    color: var(--ds-color-accent-fg);
+    font-weight: var(--ds-font-weight-bold);
+  }
+}
+
+.screen-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-6);
+  padding: var(--ds-space-5) var(--ds-space-4);
+}
+
+/* Two buttons side by side split 1:2, and the filled one takes the wide side. */
+.screen-actions {
+  display: flex;
+  gap: var(--ds-space-2);
+
+  & > * {
+    flex: 1;
+  }
+
+  & > [data-variant="solid"]:not(:only-child) {
+    flex: 2;
+  }
+}
+
+/* Foot: the one thing this screen is for. */
+.screen-foot {
+  flex: none;
+  padding: var(--ds-space-3) var(--ds-space-4) var(--ds-space-8);
+  border-top: 1px solid var(--ds-color-border-subtle);
+}
+
+/* Toasts clear the foot (or the tab bar) instead of covering the main action. */
+.screen-toasts {
+  --ds-toast-offset: calc(var(--ds-size-control-lg) + var(--ds-space-12));
+}
+
+.screen-center {
+  align-items: center;
+  justify-content: center;
+}
+
+/* Two totals side by side with a hairline between them; only the incoming one takes the accent. */
+.screen-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: var(--ds-space-2) var(--ds-space-4) var(--ds-space-4);
+  text-align: center;
+
+  & > :last-child {
+    border-inline-start: 1px solid var(--ds-color-border-default);
+  }
+
+  & .screen-amount {
+    font-size: var(--ds-font-size-2xl);
+    letter-spacing: var(--ds-font-tracking-tight);
+  }
+}
+
+/* In a long list the date is the section title, so it sits on a band of its own. */
+.screen-group {
+  margin: 0;
+  padding: var(--ds-space-2) var(--ds-space-4);
+  background-color: var(--ds-color-bg-subtle);
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-xs);
+  font-weight: var(--ds-font-weight-medium);
+}
+
+/* The name of a group of settings: small, above its rows. */
+.screen-overline {
+  padding: var(--ds-space-4) var(--ds-space-4) 0;
+  color: var(--ds-color-fg-subtle);
+  font-size: var(--ds-font-size-xs);
+  font-weight: var(--ds-font-weight-semibold);
+}
+
+/* What is left of the screen after the last section: the place for what is rarely needed. */
+.screen-rest {
+  flex: 1;
+  padding: var(--ds-space-2) var(--ds-space-4);
+  background-color: var(--ds-color-bg-subtle);
+}
+
+.screen-chevron {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  color: var(--ds-color-fg-subtle);
+  font-size: var(--ds-font-size-sm);
+
+  /* The arrow only says "this leads somewhere", so it is quieter than the value beside it. */
+  & svg {
+    color: var(--ds-color-border-strong);
+    font-size: var(--ds-size-icon-md);
+  }
+}
+
+/* What the user agrees to sits on a tinted box: it is the one thing to read before the button. */
+.screen-agree {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-3);
+  margin-block: var(--ds-space-4);
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-radius-md);
+  background-color: var(--ds-color-bg-subtle);
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-sm);
+  cursor: pointer;
+}
+
+/* A result: the only place where text is centered and a sentence is the title. */
+.screen-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--ds-space-16) var(--ds-space-4) 0;
+  text-align: center;
+
+  & .screen-result-title {
+    margin-top: var(--ds-space-5);
+    font-size: var(--ds-font-size-3xl);
+    font-weight: var(--ds-font-weight-bold);
+    line-height: var(--ds-font-leading-snug);
+    letter-spacing: var(--ds-font-tracking-tight);
+  }
+
+  & .screen-result-note {
+    margin-top: var(--ds-space-1);
+    color: var(--ds-color-fg-muted);
+  }
+
+  & .screen-receipt {
+    align-self: stretch;
+    margin-top: var(--ds-space-8);
+    padding-block: var(--ds-space-4);
+    border-top: 1px solid var(--ds-color-fg-default);
+    border-bottom: 1px solid var(--ds-color-border-default);
+    text-align: start;
+  }
+}
+
+.screen-mark {
+  display: grid;
+  place-items: center;
+  width: var(--ds-space-16);
+  height: var(--ds-space-16);
+  border-radius: var(--ds-radius-full);
+  background-color: var(--ds-color-accent-subtle);
+  color: var(--ds-color-accent-fg);
+  font-size: var(--ds-size-icon-xl);
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: screen-pop var(--ds-duration-slow) var(--ds-easing-out) both;
+  }
+}
+
+@keyframes screen-pop {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+}
+
+.screen-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--screen-touch);
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-sm);
+  text-decoration: underline;
+  text-underline-offset: var(--ds-space-1);
+  transition: color var(--ds-duration-fast) var(--ds-easing-out);
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--ds-color-fg-default);
+    }
+  }
+}
+
+/* The tab bar leaves room under the tabs for the edge of the phone. */
+.screen-nav {
+  flex: none;
+  padding-bottom: var(--ds-space-6);
+}
+
+/* Inside a sheet or a dialog the receipt and the actions keep their distance from the text. */
+.screen-sheet-receipt {
+  margin-top: var(--ds-space-4);
+  padding-top: var(--ds-space-4);
+  border-top: 1px solid var(--ds-color-fg-default);
+}
+
+/* A question in the middle of the screen keeps well clear of its edges. */
+.screen-confirm {
+  --ds-dialog-margin: var(--ds-space-8);
+
+  padding: var(--ds-space-6) var(--ds-space-5) var(--ds-space-5);
+}
+
+/* Keeping and destroying weigh the same, so a destructive question splits its buttons evenly. */
+.screen-dialog-actions {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--ds-space-2);
+  margin-top: var(--ds-space-5);
+}
+
+/* Sizes that depend on where a part sits. */
+.screen-row[href] .screen-row-title,
+.screen-row:has(> .ds-avatar, > .screen-face) .screen-row-title {
+  font-size: var(--ds-font-size-lg);
+}
+
+.screen-totals .screen-label,
+.screen-rest .screen-link {
+  font-size: var(--ds-font-size-xs);
+}
+
+/* Under a field: help on the left, and what the field is counting at the far end of the same line. */
+.screen-help {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+}
+
+.screen-count {
+  flex: none;
+  color: var(--ds-color-fg-subtle);
+  font-size: var(--ds-font-size-xs);
+  font-variant-numeric: tabular-nums;
+
+  &[data-over] {
+    color: var(--ds-color-danger-fg);
+  }
+}
+
+.screen-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The ends of a scale, under its slider. */
+.screen-scale {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  color: var(--ds-color-fg-subtle);
+  font-size: var(--ds-font-size-xs);
+}
+
+/* Page numbers sit in the middle, under the list they turn. */
+.screen-pages {
+  display: flex;
+  justify-content: center;
+  padding: var(--ds-space-4) var(--ds-space-4) var(--ds-space-5);
+}
+
+/*
+ * Terms: "agree to all" on top, a line, then each term on a row of its own. The rows touch, so
+ * each is as tall as a finger, and whether a term is required is written after its name.
+ */
+.screen-terms {
+  --ds-fieldset-gap: var(--ds-space-0);
+  --ds-fieldset-legend-gap: var(--ds-space-1-5);
+
+  align-items: stretch;
+}
+
+.screen-terms-rule {
+  height: 1px;
+  margin-block: var(--ds-space-1);
+  background-color: var(--ds-color-border-default);
+}
+
+.screen-term {
+  display: flex;
+  align-items: center;
+}
+
+/* Checking is the left of the row and answers the press with a face that reaches past its text. */
+.screen-term-check {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--ds-space-3);
+  min-width: 0;
+  min-height: var(--screen-touch);
+  margin-inline: calc(-1 * var(--ds-space-2));
+  padding-inline: var(--ds-space-2);
+  border-radius: var(--ds-radius-md);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--ds-duration-fast) var(--ds-easing-out);
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--ds-color-bg-subtle);
+    }
+  }
+
+  &:active {
+    background-color: var(--ds-color-bg-subtle);
+  }
+
+  &[data-all] {
+    font-size: var(--ds-font-size-lg);
+    font-weight: var(--ds-font-weight-semibold);
+  }
+}
+
+.screen-term-kind {
+  color: var(--ds-color-fg-subtle);
+  font-size: var(--ds-font-size-xs);
+}
+
+/* Reading the full text is the far end of the row: a way out of its own, apart from the check. */
+.screen-term-more {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  width: var(--ds-space-8);
+  height: var(--screen-touch);
+  color: var(--ds-color-fg-subtle);
+  font-size: var(--ds-size-icon-md);
+}
+
+/* Where a face, a big number and an amount will be, while they are on their way. */
+.screen-face {
+  --ds-skeleton-width: var(--ds-space-10);
+  --ds-skeleton-height: var(--ds-space-10);
+  --ds-skeleton-radius: var(--ds-radius-full);
+
+  flex: none;
+}
+
+.screen-figure-wait {
+  --ds-skeleton-width: calc(var(--ds-space-10) * 3);
+}
+
+.screen-amount-wait {
+  --ds-skeleton-width: calc(var(--ds-space-16) + var(--ds-space-2));
+}
+
+/* In a row of a person the answer's check is the size of the button's icon it replaces. */
+.screen-row .screen-done svg {
+  font-size: var(--ds-size-icon-sm);
+}
+
+/* Text links side by side: a short upright line between things that can be pressed. */
+.screen-links {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-3);
+
+  & .ds-separator {
+    --ds-separator-length: var(--ds-space-3);
+
+    align-self: auto;
+    height: var(--screen-touch);
+  }
+}
+
+/* A text link that does something here instead of leading away is a button underneath. */
+.screen-link-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--ds-color-border-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Under the boxes of a code: the time left at the start, the way to a new code at the end. */
+.screen-code-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-xs);
+
+  & strong {
+    color: var(--ds-color-fg-default);
+    font-weight: var(--ds-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  & .screen-link {
+    font-size: inherit;
+  }
+}
+
+/* A calendar in a sheet: a day is as tall as a finger, and the button keeps its distance. */
+.screen-sheet-calendar {
+  --ds-calendar-cell-size: calc(var(--ds-space-10) + var(--ds-space-1));
+
+  margin-block: var(--ds-space-4);
+}
+
+/*
+ * The same product on a wide screen: the left navigation, then the content at the left with a
+ * large name and the main action beside it. No foot, no bands between sections: the only band
+ * is the head of a table.
+ */
+.pc {
+  --pc-content: 60rem;
+  /* Settings: the name of a section on the left, its rows on the right. */
+  --pc-aside: 12.5rem;
+  --pc-rows: 35rem;
+
+  flex-direction: row;
+  height: 100dvh;
+}
+
+.pc-main {
+  flex: 1;
+  min-width: 0;
+  padding: var(--ds-space-8) var(--ds-space-10) var(--ds-space-10);
+  overflow-y: auto;
+}
+
+/* Starts at the left and stops growing: it is not centered on a very wide screen. */
+.pc-content {
+  max-width: var(--pc-content);
+}
+
+.pc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-4);
+  min-height: var(--ds-size-control-sm);
+  margin-bottom: var(--ds-space-6);
+
+  & h1 {
+    font-size: var(--ds-font-size-3xl);
+    font-weight: var(--ds-font-weight-bold);
+    line-height: var(--ds-font-leading-snug);
+    letter-spacing: var(--ds-font-tracking-tight);
+  }
+}
+
+/* Where the screen belongs sits right above its name. */
+.pc-content > .ds-breadcrumb {
+  margin-bottom: var(--ds-space-2);
+}
+
+.pc-head-actions {
+  display: flex;
+  gap: var(--ds-space-1);
+}
+
+/*
+ * The toast centers on the content, not on the window: it steps aside by the width of the
+ * navigation (`--ds-nav-width`). It is drawn outside the screen, so the width is repeated here.
+ */
+.pc-toasts {
+  --ds-toast-inset-start: 15rem;
+}
+
+/*
+ * A form that stands on the screen: labels in a column of their own, controls up to a width
+ * that is still easy to read, and the two answers under the controls, not under the labels.
+ */
+.pc-form {
+  --pc-form-label: 10rem;
+  --pc-form-gap: var(--ds-space-6);
+  --pc-form-control: 25rem;
+
+  display: grid;
+  gap: var(--ds-space-6);
+  max-width: calc(var(--pc-form-label) + var(--pc-form-gap) + var(--pc-form-control));
+
+  & .ds-field {
+    --ds-field-label-width: var(--pc-form-label);
+    --ds-field-label-gap: var(--pc-form-gap);
+  }
+}
+
+.pc-form-actions {
+  margin-inline-start: calc(var(--pc-form-label) + var(--pc-form-gap));
+}
+
+.pc-section {
+  margin-top: var(--ds-space-10);
+}
+
+.pc-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  margin-bottom: var(--ds-space-3);
+
+  & :is(h2, h3) {
+    margin: 0;
+    font-size: var(--ds-font-size-xl);
+    font-weight: var(--ds-font-weight-semibold);
+    line-height: var(--ds-font-leading-snug);
+    letter-spacing: var(--ds-font-tracking-tight);
+  }
+
+  & span {
+    color: var(--ds-color-fg-muted);
+    font-size: var(--ds-font-size-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  & strong {
+    color: var(--ds-color-accent-fg);
+    font-weight: var(--ds-font-weight-bold);
+  }
+}
+
+/* Summaries side by side, an upright line between them. */
+.pc-summary {
+  display: flex;
+  gap: var(--ds-space-6);
+
+  & > :not(.ds-separator) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  & .screen-label,
+  & .screen-summary-foot {
+    font-size: var(--ds-font-size-xs);
+  }
+}
+
+/* A sheet is drawn outside the screen, so it brings the screen's resets with it. */
+:where(.pc-sheet) :where(h3, p) {
+  margin: 0;
+}
+
+/* Inside a side sheet: the figure first, then sections that keep their distance. */
+.pc-sheet-section {
+  margin-top: var(--ds-space-6);
+}
+
+.pc-sheet-form {
+  display: grid;
+  gap: var(--ds-space-6);
+  margin-top: var(--ds-space-6);
+}
+
+.pc-settings-section {
+  display: grid;
+  grid-template-columns: var(--pc-aside) minmax(0, var(--pc-rows));
+  padding-block: var(--ds-space-6);
+  border-top: 1px solid var(--ds-color-border-default);
+
+  &:first-of-type {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  & h2 {
+    font-size: var(--ds-font-size-xl);
+    font-weight: var(--ds-font-weight-semibold);
+    line-height: var(--ds-font-leading-snug);
+    letter-spacing: var(--ds-font-tracking-tight);
+  }
+}
+
+.pc-profile {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-4);
+
+  & .ds-avatar {
+    --ds-avatar-size: var(--ds-space-16);
+    --ds-avatar-font-size: var(--ds-font-size-xl);
+  }
+
+  & strong {
+    display: block;
+    font-size: var(--ds-font-size-2xl);
+    font-weight: var(--ds-font-weight-bold);
+    letter-spacing: var(--ds-font-tracking-tight);
+  }
+}
+
+/* A row that opens something here instead of leading away is a button underneath. */
+.pc-row-button {
+  width: calc(100% + 2 * var(--ds-space-2));
+  margin-inline: calc(-1 * var(--ds-space-2));
+  padding-inline: var(--ds-space-2);
+  border-width: 0 0 1px;
+  border-radius: var(--ds-radius-md);
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--ds-duration-fast) var(--ds-easing-out);
+
+  &:active {
+    background-color: var(--ds-color-neutral-subtle);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--ds-color-bg-subtle);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ds-color-border-focus);
+    outline-offset: -2px;
+  }
+}
+
+.pc-rest {
+  padding-top: var(--ds-space-4);
+  border-top: 1px solid var(--ds-color-border-default);
+
+  & .screen-link {
+    font-size: var(--ds-font-size-xs);
+  }
+}
+
+/* A control at the end of a row is as wide as its value, not as the row. */
+.screen-row > .ds-select-trigger {
+  flex: none;
+  width: auto;
+}
+
+/* Two columns: what the screen is about on the left, its receipt at a fixed width on the right. */
+.pc-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  align-items: start;
+  gap: var(--ds-space-10);
+}
+
+/* The line under a figure. */
+.pc-note {
+  margin-top: var(--ds-space-1);
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-sm);
+}
+
+/* A bar does not need the whole column to be read. */
+.pc-meter {
+  max-width: 25rem;
+  margin-top: var(--ds-space-4);
+}
+
+/* A trigger for a date is as wide as the longest date, not as the form. */
+.pc-form .ds-calendar-trigger {
+  max-width: 20rem;
+}
+
+/* A popover that holds a month: only as large as the calendar, with less room around it. */
+.pc-calendar {
+  --ds-popover-max-width: none;
+  --ds-popover-padding: var(--ds-space-3);
+}
+
+/*
+ * A receipt that stands on the screen: names on the left, numbers on the right, and a line only
+ * above the sum. The lines that can be folded sit between the first ones and the sum.
+ */
+.pc-receipt {
+  & dl {
+    display: grid;
+    margin: 0;
+  }
+
+  & dl > div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--ds-space-4);
+    padding-block: var(--ds-space-1-5);
+  }
+
+  & dt {
+    color: var(--ds-color-fg-muted);
+  }
+
+  & dd {
+    margin: 0;
+    font-weight: var(--ds-font-weight-medium);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The trigger's text starts where the names start. */
+  & .ds-collapsible {
+    --ds-collapsible-trigger-offset: var(--ds-collapsible-trigger-padding);
+  }
+
+  & dl[data-total] {
+    margin-top: var(--ds-space-2);
+    padding-top: var(--ds-space-2);
+    border-top: 1px solid var(--ds-color-border-default);
+
+    & dd {
+      font-weight: var(--ds-font-weight-bold);
+    }
+  }
+}
+
+/* The line of tools above a table keeps a little distance from it. */
+.pc-tools {
+  flex: none;
+  margin-bottom: var(--ds-space-3);
+}
+
+/* A long list fills the screen and scrolls under its own head; the page itself stays put. */
+.pc-history {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+
+  & > .ds-toolbar {
+    flex: none;
+    margin-bottom: var(--ds-space-3);
+  }
+}
+
+.pc-history-search {
+  width: calc(var(--ds-space-16) * 4 - var(--ds-space-4));
+}
+
+.pc-history-count {
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-history-list {
+  flex: 0 1 auto;
+
+  /* The band of the head stays while the rows go under it. */
+  & .ds-table-column-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+
+  /* The bar belongs to the rows, so it starts below the head. */
+  & .ds-scroll-area-scrollbar[data-orientation="vertical"] {
+    margin-top: calc(var(--ds-space-10) + var(--ds-scroll-area-inset));
+  }
+
+  /* The name takes what the other columns leave. */
+  & .ds-table-row-header {
+    width: 100%;
+  }
+}
+
+/* Read aloud, not shown: the name of a column that holds only a button. */
+.pc-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The keyboard covers half of a narrow screen: four suggestions, not six. */
+.screen-suggestions {
+  --ds-autocomplete-list-max-height: calc(
+    4 *
+    var(--ds-list-item-height) +
+    2 *
+    var(--ds-list-padding) +
+    2px
+  );
+}
+
+/* What was picked follows its button closely: they are one thing. */
+.screen-files {
+  margin-top: calc(-1 * var(--ds-space-3));
+}
+
+/*
+ * A task of several screens: "2/4" at the end of the head, the bar of steps right under it.
+ * The line that closes the head moves below the bar.
+ */
+.screen-head-count {
+  grid-column: 3;
+  justify-self: center;
+  color: var(--ds-color-fg-muted);
+  font-size: var(--ds-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-head:has(+ .screen-steps) {
+  border-bottom: 0;
+}
+
+.screen-steps {
+  flex: none;
+  padding: 0 var(--ds-space-4) var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-color-border-subtle);
+}
+
+/* A label with a note at the far end of its line: what the figure under it comes to for each. */
+.screen-label-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+
+  & > :last-child {
+    color: var(--ds-color-fg-muted);
+    font-size: var(--ds-font-size-xs);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+ * What was picked, on a narrow screen: one line of chips that is pushed sideways and runs to
+ * both edges of the screen. The X is as tall as the chip, for a thumb.
+ */
+.screen-chips {
+  --ds-chip-remove-size: var(--ds-space-8);
+
+  display: flex;
+  gap: var(--ds-space-2);
+  margin-inline: calc(-1 * var(--ds-space-4));
+  padding: var(--ds-space-2) var(--ds-space-4) var(--ds-space-0-5);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* A list to choose from, laid on the screen: the face of a row reaches past its text. */
+.screen-listbox {
+  padding: 0 var(--ds-space-1) var(--ds-space-3);
+}
+
+/*
+ * The same list in the body of a sheet. The ring is drawn inside the list, where the scrolling
+ * body cannot cut it, and the rows keep the list's own padding inside it, as in a Select. The
+ * text of a row still starts where the title does. A sheet without a foot leaves under its last
+ * row the room a foot leaves under its button, and the room scrolls with the list.
+ */
+.screen-sheet-listbox {
+  --ds-list-item-padding: var(--ds-space-2);
+  margin-inline: calc(-1 * var(--ds-space-3));
+  margin-bottom: var(--ds-space-4);
+  padding: var(--ds-list-padding);
+  border-radius: var(--ds-list-radius);
+  outline-offset: -2px;
+}
+
+/* Beside the name in a row: which of these is the user ("나"). */
+.screen-row-note {
+  color: var(--ds-color-fg-subtle);
+  font-size: var(--ds-font-size-xs);
+  font-weight: var(--ds-font-weight-regular);
+}
+
+/* The periods used most, above the calendar of a sheet. */
+.screen-sheet-presets {
+  margin-top: var(--ds-space-4);
+}
+
+/* In a line of tools a trigger for a period is as wide as what it says. */
+.pc-history .ds-calendar-trigger {
+  width: auto;
+}
+
+/* The conditions in force, under the tools: chips that wrap, and a text link to drop them all. */
+.pc-chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  margin-bottom: var(--ds-space-3);
+
+  & .screen-link {
+    min-height: var(--ds-space-8);
+    margin-inline-start: var(--ds-space-1);
+  }
+}
+
+/* A popover for a period: the periods used most at the left, a line, then two months. */
+.pc-period {
+  display: flex;
+  gap: var(--ds-space-3);
+}
+
+.pc-period-presets {
+  flex: none;
+  box-sizing: content-box;
+  width: calc(var(--ds-space-16) * 2 + var(--ds-space-10));
+  padding-inline-end: var(--ds-space-3);
+  border-inline-end: 1px solid var(--ds-color-border-subtle);
+  border-radius: 0;
+}
+
+/* The steps of a task on a wide screen: under the name of the screen, above the form. */
+.pc-steps {
+  margin-bottom: var(--ds-space-6);
+}
