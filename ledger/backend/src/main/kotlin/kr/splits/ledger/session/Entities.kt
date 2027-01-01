@@ -92,6 +92,13 @@ class Attendance(
     @Column(name = "cancelled_at")
     var cancelledAt: LocalDateTime? = null,
 
+    /** 이번 출석만 따로 정한 금액. 동반 인원까지 포함한 전부다. */
+    @Column(name = "override_amount")
+    var overrideAmount: Int? = null,
+
+    @Column(name = "override_reason")
+    var overrideReason: String? = null,
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     var id: Long = 0,
@@ -111,6 +118,8 @@ class Attendance(
 interface RinkSessionRepository : JpaRepository<RinkSession, Long> {
     fun findByClubIdOrderByPlayDateDescStartTimeDesc(clubId: Long): List<RinkSession>
 
+    fun findByClubId(clubId: Long): List<RinkSession>
+
     fun findByClubIdAndPlayDateBetweenOrderByPlayDateAscStartTimeAsc(
         clubId: Long,
         from: LocalDate,
@@ -118,6 +127,11 @@ interface RinkSessionRepository : JpaRepository<RinkSession, Long> {
     ): List<RinkSession>
 
     fun existsByClubIdAndPlayDateAndStartTime(clubId: Long, playDate: LocalDate, startTime: LocalTime): Boolean
+
+    /** 요금처럼 클럽 전체의 금액을 바꾸는 설정이 달라지면, 열려 있는 현황 화면이 새로 받게 한다. */
+    @Modifying
+    @Query("update RinkSession s set s.boardVersion = s.boardVersion + 1 where s.clubId = :clubId")
+    fun touchAll(@Param("clubId") clubId: Long): Int
 
     /** 현황을 바꾸는 요청은 회차 한 줄을 먼저 잠근다. 동시에 눌러도 한 번에 하나씩 반영된다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -149,6 +163,8 @@ interface AttendanceRepository : JpaRepository<Attendance, Long> {
     fun findByPersonIdAndActiveKey(personId: Long, activeKey: Int): List<Attendance>
 
     fun findByPersonId(personId: Long): List<Attendance>
+
+    fun findByPersonIdInAndActiveKey(personIds: Collection<Long>, activeKey: Int): List<Attendance>
 
     fun existsBySessionIdAndActiveKey(sessionId: Long, activeKey: Int): Boolean
 

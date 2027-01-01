@@ -26,3 +26,6 @@ class ConflictException(message: String, code: String = "CONFLICT") :
 
 class TooManyRequestsException(message: String, code: String = "TOO_MANY_REQUESTS") :
     ApiException(HttpStatus.TOO_MANY_REQUESTS, code, message)
+
+class ForbiddenException(message: String, code: String = "FORBIDDEN") :
+    ApiException(HttpStatus.FORBIDDEN, code, message)

@@ -11,6 +11,11 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      # 통장 거래내역 엑셀. 한 해 거래가 수백 KB다.
+      max-file-size: 2MB
+      max-request-size: 3MB
 
 ledger:
   admin-token-secret: test-admin-token-secret

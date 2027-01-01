@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.multipart.MaxUploadSizeExceededException
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 
@@ -31,6 +32,10 @@ class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException::class, MethodArgumentTypeMismatchException::class)
     fun handleUnreadable(e: Exception): ResponseEntity<ErrorResponse> =
         respond(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "보낸 값을 읽을 수 없어요.")
+
+    @ExceptionHandler(MaxUploadSizeExceededException::class)
+    fun handleTooLarge(e: MaxUploadSizeExceededException): ResponseEntity<ErrorResponse> =
+        respond(HttpStatus.BAD_REQUEST, "BANK_FILE_INVALID", "파일이 너무 커요. 기간을 나눠서 올려 주세요.")
 
     @ExceptionHandler(DataIntegrityViolationException::class)
     fun handleIntegrity(e: DataIntegrityViolationException): ResponseEntity<ErrorResponse> {

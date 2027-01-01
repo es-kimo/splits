@@ -18,6 +18,7 @@ import kr.splits.ledger.session.BoardResponse
 import kr.splits.ledger.session.EventDto
 import kr.splits.ledger.session.ExportResponse
 import kr.splits.ledger.session.MergeRequest
+import kr.splits.ledger.session.OverrideRequest
 import kr.splits.ledger.session.PersonMergeService
 import kr.splits.ledger.session.SessionDto
 import kr.splits.ledger.session.SessionRequest
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
@@ -40,7 +42,9 @@ import java.security.MessageDigest
 
 data class LoginRequest(val pin: String)
 
-data class LoginResponse(val token: String, val expiresAt: String)
+data class LoginResponse(val token: String, val expiresAt: String, val role: AdminRole)
+
+data class MeResponse(val role: AdminRole, val treasurerPinSet: Boolean, val actor: PersonDto?)
 
 /** 임원 PIN으로 들어온 사람만 부르는 경로. 로그인만 토큰 없이 부른다. */
 @RestController
@@ -59,7 +63,17 @@ class AdminController(
         @RequestBody request: LoginRequest,
     ): LoginResponse {
         val token = adminAuthService.login(access.club(clubToken), request.pin)
-        return LoginResponse(token.token, token.expiresAt.toString())
+        return LoginResponse(token.token, token.expiresAt.toString(), token.role)
+    }
+
+    /** 지금 토큰의 역할과, 기록에 남을 이름. */
+    @GetMapping("/me")
+    fun me(
+        @RequestHeader(AccessResolver.CLUB_TOKEN, required = false) clubToken: String?,
+        @RequestHeader(AccessResolver.ADMIN_TOKEN, required = false) adminToken: String?,
+    ): MeResponse {
+        val club = admin(clubToken, adminToken)
+        return MeResponse(access.requireAdmin(club, adminToken), club.treasurerPinHash != null, access.actor()?.let(PersonDto::of))
     }
 
     // ── 회차 ──────────────────────────────────────────────────────────────
@@ -160,6 +174,24 @@ class AdminController(
         @PathVariable attendanceId: Long,
     ): BoardResponse = sessionService.cancelAttendance(admin(clubToken, adminToken), sessionId, attendanceId)
 
+    @PutMapping("/sessions/{sessionId}/attendances/{attendanceId}/override")
+    fun overrideAmount(
+        @RequestHeader(AccessResolver.CLUB_TOKEN, required = false) clubToken: String?,
+        @RequestHeader(AccessResolver.ADMIN_TOKEN, required = false) adminToken: String?,
+        @PathVariable sessionId: Long,
+        @PathVariable attendanceId: Long,
+        @RequestBody request: OverrideRequest,
+    ): BoardResponse =
+        sessionService.overrideAmount(access.admin(clubToken, adminToken, treasurer = true), sessionId, attendanceId, request)
+
+    @DeleteMapping("/sessions/{sessionId}/attendances/{attendanceId}/override")
+    fun clearOverride(
+        @RequestHeader(AccessResolver.CLUB_TOKEN, required = false) clubToken: String?,
+        @RequestHeader(AccessResolver.ADMIN_TOKEN, required = false) adminToken: String?,
+        @PathVariable sessionId: Long,
+        @PathVariable attendanceId: Long,
+    ): BoardResponse = sessionService.clearOverride(access.admin(clubToken, adminToken, treasurer = true), sessionId, attendanceId)
+
     @GetMapping("/sessions/{sessionId}/events")
     fun events(
         @RequestHeader(AccessResolver.CLUB_TOKEN, required = false) clubToken: String?,
@@ -228,13 +260,12 @@ class AdminController(
         @RequestHeader(AccessResolver.CLUB_TOKEN, required = false) clubToken: String?,
         @RequestHeader(AccessResolver.ADMIN_TOKEN, required = false) adminToken: String?,
         @RequestBody request: SettingsRequest,
-    ): SettingsResponse = clubService.updateSettings(admin(clubToken, adminToken), request)
-
-    private fun admin(clubToken: String?, adminToken: String?): Club {
-        val club = access.club(clubToken)
-        access.requireAdmin(club, adminToken)
-        return club
+    ): SettingsResponse {
+        val club = admin(clubToken, adminToken)
+        return clubService.updateSettings(club, request, access.requireAdmin(club, adminToken) == AdminRole.TREASURER)
     }
+
+    private fun admin(clubToken: String?, adminToken: String?): Club = access.admin(clubToken, adminToken)
 }
 
 data class CreateClubRequest(val name: String, val adminPin: String)

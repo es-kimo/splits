@@ -1,17 +1,20 @@
 # ledger
 
-대관하는 날 **참석자가 직접 체크인하고, 임원이 한 화면에서 인원을 확인하는** 도구예요.
-설계와 배경은 [docs/ledger/design.md](../docs/ledger/design.md)에 있어요. 지금은 그 문서의 1단계(체크인)까지예요.
+대관하는 날 **참석자가 직접 체크인하고, 임원이 인원과 입금을 한곳에서 맞추는** 도구예요.
+설계와 배경은 [docs/ledger/design.md](../docs/ledger/design.md)에 있어요. 지금은 그 문서의 2단계(요금·통장·장부)까지예요.
 
 - 카톡방 링크나 빙상장 QR로 들어와요. 설치와 가입이 없어요.
-- 처음 한 번 이름을 찾거나 등록하면 다음부터는 한 번만 눌러요.
-- 임원은 PIN으로 들어가 현황을 보고, 빠진 사람을 넣고, 마감해요.
+- 처음 한 번 이름을 찾거나 등록하면 다음부터는 한 번만 눌러요. 체크인하면 오늘 보낼 금액이 나와요.
+- 임원은 PIN으로 들어가 현황을 보고, 빠진 사람을 넣고, 마감해요. 누가 아직 안 냈는지도 봐요.
+- 총무는 토스 모임통장 거래내역 파일을 올려요. 이름으로 스스로 맞춘 뒤 못 맞춘 몇 건만 사람이 봐요.
 - 출석은 지금 쓰는 시트에 붙여넣을 수 있는 표로 복사해요.
 
-## 하지 않는 것 (1단계)
+## 하지 않는 것
 
-- 돈을 다루지 않아요. 요금 계산, 입금 대조, 미납은 2단계예요. 입금 안내는 임원이 적은 글을 그대로 보여줄 뿐이에요.
+- 통장을 직접 읽거나 돈을 대신 받지 않아요. 계좌 주인이 뽑은 파일을 올려요.
 - 본인 확인을 하지 않아요. 링크를 아는 사람은 누구 이름으로든 체크인할 수 있고, 대신 모든 변경을 기록해요.
+- 그래서 참석자 화면에는 미납이나 잔액이 없어요. 돈에 관해서는 그날 요금만 보여줘요.
+- 알림을 보내지 않아요. 미납 안내는 복사해서 보낼 글을 만들어 줄 뿐이에요.
 
 ## 구조
 
@@ -25,10 +28,18 @@ ledger/
 
 | 저장 단위 | 담는 것 |
 |---|---|
-| 사람 (`person`) | 이름, 메모(소속 등), 합쳐진 대상 |
+| 사람 (`person`) | 이름, 메모(소속 등), 같이 내는 사람, 합쳐진 대상 |
 | 회차 (`rink_session`) | 날짜, 시작 시각, 장소, 연 시각, 마감 시각 |
-| 출석 (`attendance`) | 회차, 사람, 동반 인원, 누가 넣었는지 |
+| 출석 (`attendance`) | 회차, 사람, 동반 인원, 누가 넣었는지, 이번만 금액과 사유 |
+| 요금 (`price_rule`) | 언제부터, 정회원가, 비회원가. 없으면 10,000원 / 15,000원 |
+| 정회원 기간 (`membership`) | 사람, 시작일, 끝나는 날, 연회비, 끝냈는지 |
+| 예외 요금 (`fee_exception`) | 사람, 금액, 사유, 시작일, 끝나는 날 |
+| 통장 거래 (`bank_tx`) | 일시, 적요, 금액, 거래 후 잔액, 분류, 붙은 사람, 파일/손 확인 |
+| 기억한 적요 (`bank_rule`) | 적요 → 사람 또는 분류 |
+| 조정 (`adjustment`) | 사람, 금액, 사유, 날짜 |
 | 변경 기록 (`event_log`) | 누가 언제 무엇을 바꿨는지 |
+
+출석 금액과 사람별 잔액은 저장하지 않아요. `money/FeeBook.kt`(요금)와 `money/LedgerService.kt`(장부)가 위 자료에서 매번 계산해요. 정회원을 나중에 등록하거나 예외 날짜를 고쳐도 지난 금액이 어긋나지 않게 하려는 거예요.
 
 ### 회차 상태
 
@@ -47,7 +58,9 @@ ledger/
 |---|---|---|
 | 클럽 | 링크에 든 256비트 토큰 | `X-Club-Token` |
 | 사람 | 화면에서 고른 이름 (본인 확인 아님) | `X-Person-Id` |
-| 임원 | PIN을 넣고 받은 30일짜리 토큰 | `X-Admin-Token` |
+| 임원·총무 | PIN을 넣고 받은 30일짜리 토큰. 어느 PIN이었는지(역할)가 들어 있어요 | `X-Admin-Token` |
+
+임원 PIN은 여럿이 같이 써요. 그래서 임원 화면에 들어올 때 자기 이름을 한 번 고르게 하고, 그 번호를 임원 요청에도 `X-Person-Id`로 보내서 변경 기록에 "임원 홍길동"으로 남겨요.
 
 ## API
 
@@ -125,6 +138,200 @@ interface Board {
 | GET | `/admin/export?from=&to=` | | `{ sessions: Session[], rows: { personId, name, note, marks: Record<sessionId, number> }[] }`. `marks` 값은 동반 포함 인원 |
 | GET | `/admin/settings` | | `{ name, notice, account }` |
 | PATCH | `/admin/settings` | `{ name?, notice?, account?, newPin? }` | `{ name, notice, account }` |
+
+## API: 2단계 (요금, 통장, 장부)
+
+금액은 모두 원 단위 정수예요. 날짜는 `2027-01-03`, 달은 `2027-01`이에요.
+
+### 권한
+
+- `POST /admin/login`의 응답에 `role: 'OFFICER' | 'TREASURER'`가 붙어요. 총무 PIN으로 들어오면 `TREASURER`예요. 총무 PIN을 아직 정하지 않았으면 임원 PIN도 `TREASURER`를 받아요.
+- 아래 표의 권한 칸이 "총무"인 경로를 `OFFICER`가 부르면 403 `TREASURER_REQUIRED`예요.
+- 임원 요청에도 `X-Person-Id`를 보내면 변경 기록의 행위자가 "임원 홍길동"으로 남아요. 없으면 "임원"이에요.
+- `GET /admin/me` → `{ role, treasurerPinSet: boolean, actor: Person | null }`
+
+### 요금이 정해지는 순서
+
+1. 이번 출석만(`OVERRIDE`): 임원이 그 출석의 금액을 직접 정했으면 그 금액이 동반 인원까지 포함한 전부예요.
+2. 이 사람은 계속(`EXCEPTION`): 회차 날짜에 걸린 예외 금액이 있으면 그 사람 몫은 그 금액이에요.
+3. 기본: 회차 날짜에 정회원이면 정회원가(`MEMBER`), 아니면 비회원가(`GUEST`)예요.
+
+2와 3에는 이름 없는 동반 인원 한 명당 비회원가를 더해요.
+정회원 기간이 끝났어도 클럽 설정이 `KEEP`이면, 임원이 그 기간을 "끝내기" 전까지 정회원가예요.
+
+### 바뀌는 모양
+
+```ts
+type RateKind = 'MEMBER' | 'GUEST' | 'EXCEPTION' | 'OVERRIDE'
+type MemberState = 'NONE' | 'ACTIVE' | 'EXPIRED'   // EXPIRED: 기간이 지났고 아직 끝내지 않음
+
+// Today 에 붙어요. me 나 session 이 없으면 rate, rateKind 는 null.
+interface TodayFee {
+  memberPrice: number
+  guestPrice: number
+  rate: number | null          // 내 한 사람 몫. 체크인 전 합계 = rate + 동반 인원 × guestPrice
+  rateKind: RateKind | null    // OVERRIDE 는 오지 않아요
+  amount: number | null        // 체크인했으면 그 출석에 매겨진 금액
+}
+interface Today { /* 기존 */ fee: TodayFee }
+
+// Attendance (현황) 에 붙어요.
+interface Attendance { /* 기존 */ amount: number; rateKind: RateKind; overrideReason: string | null }
+interface Board { /* 기존 */ expectedTotal: number }   // 이 회차에 받아야 할 합계
+
+// GET /admin/people 의 한 줄에 붙어요.
+interface AdminPerson {
+  /* 기존 */
+  memberState: MemberState
+  memberUntil: string | null
+  exceptionAmount: number | null   // 오늘 걸려 있는 예외 금액
+  payerId: number | null           // 대신 내는 사람
+  payerName: string | null
+}
+
+// GET /me/attendances 의 items 한 줄에 amount: number 가 붙어요.
+
+// GET /admin/settings 에 붙어요.
+interface Settings {
+  /* 기존 */
+  memberPrice: number
+  guestPrice: number
+  annualFee: number
+  lapsePolicy: 'KEEP' | 'GUEST'    // 정회원 기간이 지난 뒤: 정회원가 유지 / 비회원가
+  treasurerPinSet: boolean
+}
+```
+
+### 새 모양
+
+```ts
+interface Membership { id: number; startsOn: string; endsOn: string; fee: number; closed: boolean }
+interface FeeException { id: number; amount: number; reason: string; startsOn: string; endsOn: string | null }
+
+// 한 사람의 돈 설정. 사람 시트에서 써요.
+interface PersonMoney {
+  person: Person
+  memberState: MemberState
+  memberships: Membership[]        // 최신순
+  exceptions: FeeException[]       // 최신순
+  payer: Person | null
+  dependents: Person[]             // 이 사람이 대신 내 주는 사람들
+  aliases: string[]                // 이 사람으로 기억한 통장 적요
+}
+
+// 장부의 한 계정. 대신 내는 사람이 있으면 그 사람 계정에 합쳐져서 목록에 따로 나오지 않아요.
+interface LedgerAccount {
+  personId: number
+  name: string
+  note: string | null
+  memberState: MemberState
+  memberUntil: string | null
+  dependents: Person[]
+  charged: number                  // 매겨진 금액 합 (대관료 + 연회비)
+  paid: number                     // 입금 합 (환불은 음수로 들어가요)
+  adjusted: number                 // 조정 합
+  balance: number                  // paid + adjusted - charged. 음수면 덜 낸 것, 양수면 미리 낸 것
+  due: number                      // 오늘 전 날짜의 요금 중 아직 안 낸 금액. 0 이상
+  oldestUnpaidOn: string | null
+  lastPaidOn: string | null
+}
+interface LedgerEntry {
+  kind: 'SESSION' | 'ANNUAL_FEE' | 'PAYMENT' | 'ADJUSTMENT'
+  refId: number                    // 출석, 정회원 기간, 거래, 조정의 번호
+  date: string
+  label: string                    // "1월 3일 (일) 대관", "연회비", "입금", "조정"
+  detail: string | null            // 동반, 예외 사유, 적요, 조정 사유
+  personName: string               // 누구 것인지. 대신 내 주는 사람의 요금이면 그 사람 이름
+  amount: number                   // 요금은 음수, 입금은 양수
+  balanceAfter: number
+}
+interface LedgerStatement {
+  account: LedgerAccount
+  entries: LedgerEntry[]           // 오래된 것부터
+  unpaid: { date: string; label: string; personName: string; amount: number }[]  // 먼저 생긴 요금부터 채운 뒤 남은 것
+}
+
+type TxCategory = 'RINK_FEE' | 'ANNUAL_FEE' | 'RINK_COST' | 'LOCKER' | 'REFUND' | 'OTHER'
+interface BankTx {
+  id: number
+  at: string                       // ISO, 한국 시간
+  summary: string                  // 적요
+  amount: number                   // 입금 양수, 출금 음수
+  balanceAfter: number | null
+  bank: string | null
+  memo: string | null
+  source: 'FILE' | 'MANUAL'
+  status: 'PENDING' | 'DONE'       // PENDING: 사람이 봐야 해요
+  auto: boolean                    // 서비스가 스스로 맞춘 것
+  category: TxCategory | null
+  personId: number | null
+  personName: string | null
+  candidates: Person[]             // PENDING 일 때 이름이 비슷한 사람
+}
+interface BankImportResult {
+  rows: number                     // 파일의 거래 수
+  added: number
+  duplicates: number               // 이미 들어 있던 것
+  matched: number                  // 새로 들어온 것 중 스스로 맞춘 것
+  pending: number                  // 새로 들어온 것 중 사람이 봐야 하는 것
+  replacedManual: number           // 손으로 찍어 둔 입금 확인과 짝지어 대신한 것
+  from: string | null              // 파일의 첫 거래 날짜
+  to: string | null
+  chainBreaks: number              // 잔액이 이어지지 않는 곳 (빠진 거래가 있다는 뜻)
+}
+interface BankSummary {
+  month: string
+  months: string[]                 // 거래나 회차가 있는 달, 최신순
+  opening: number | null           // 그 달 첫 거래 직전 잔액
+  closing: number | null           // 그 달 마지막 거래 뒤 잔액
+  income: { rinkFee: number; annualFee: number; other: number }
+  expense: { rinkCost: number; locker: number; refund: number; other: number }   // 0 이상
+  net: number
+  charged: number                  // 그 달 회차에 매겨진 대관료 합
+  sessionCount: number
+  attendanceCount: number          // 동반 포함 인원
+  pendingCount: number             // 그 달의 PENDING 거래 수
+  chainBreaks: { after: string; before: string; diff: number }[]   // 전체 기간, 최대 20개
+}
+```
+
+### 경로
+
+| 메서드 | 경로 | 권한 | 본문 | 응답 |
+|---|---|---|---|---|
+| PUT | `/admin/sessions/{id}/attendances/{attendanceId}/override` | 총무 | `{ amount, reason }` | `Board` |
+| DELETE | `/admin/sessions/{id}/attendances/{attendanceId}/override` | 총무 | | `Board` |
+| GET | `/admin/people/{id}/money` | 임원 | | `PersonMoney` |
+| POST | `/admin/people/{id}/memberships` | 총무 | `{ startsOn, endsOn?, fee? }` | `PersonMoney`. `endsOn`이 없으면 시작일에서 1년 뒤 하루 전, `fee`가 없으면 클럽 연회비. 있는 기간과 겹치면 409 `MEMBERSHIP_OVERLAP` |
+| PATCH | `/admin/memberships/{id}` | 총무 | `{ startsOn?, endsOn?, fee? }` | `PersonMoney` |
+| POST | `/admin/memberships/{id}/close` | 총무 | | `PersonMoney`. 정회원을 끝내요. 끝나는 날이 오늘보다 뒤면 오늘로 당겨요 |
+| DELETE | `/admin/memberships/{id}` | 총무 | | `PersonMoney`. 잘못 넣은 것을 지워요(연회비도 사라져요) |
+| POST | `/admin/people/{id}/exceptions` | 총무 | `{ amount, reason, startsOn?, endsOn? }` | `PersonMoney`. `startsOn`이 없으면 오늘 |
+| PATCH | `/admin/exceptions/{id}` | 총무 | `{ amount?, reason?, startsOn?, endsOn? }` | `PersonMoney`. `endsOn: null`을 보내면 끝을 없애요 |
+| DELETE | `/admin/exceptions/{id}` | 총무 | | `PersonMoney` |
+| PUT | `/admin/people/{id}/payer` | 총무 | `{ payerId: number \| null }` | `PersonMoney`. 대신 내는 사람에게 또 대신 내는 사람이 있으면 409 `PAYER_CHAIN` |
+| GET | `/admin/ledger/accounts?filter=due\|credit\|all` | 임원 | | `{ accounts: LedgerAccount[], dueTotal, duePeople, creditTotal }`. 기본 `due`, 많이 밀린 순 |
+| GET | `/admin/ledger/accounts/{personId}` | 임원 | | `LedgerStatement`. 대신 내는 사람이 있으면 그 사람 계정을 줘요 |
+| POST | `/admin/people/{id}/adjustments` | 총무 | `{ amount, reason, date? }` | `LedgerStatement`. `amount`가 양수면 낸 것으로, 음수면 더 받을 것으로 |
+| DELETE | `/admin/adjustments/{id}` | 총무 | | `LedgerStatement` |
+| POST | `/admin/bank/import` | 총무 | multipart `file` (토스뱅크 거래내역 xlsx, 2MB까지) | `BankImportResult`. 읽지 못하면 400 `BANK_FILE_INVALID` |
+| GET | `/admin/bank/tx?status=pending\|all&month=` | 총무 | | `BankTx[]` 최신순. `month`가 없으면 전체(최대 500건) |
+| PATCH | `/admin/bank/tx/{id}` | 총무 | `{ personId?: number \| null, category, remember? }` | `BankTx`. `DONE`이 돼요. `remember`가 참이면 같은 적요를 다음부터 같게 처리해요 |
+| POST | `/admin/bank/manual` | 임원 | `{ personId, amount, date?, category? }` | 201 `BankTx`. 손으로 찍는 입금 확인. 나중에 파일에서 같은 사람·금액·사흘 안의 거래가 들어오면 그걸로 대신해요 |
+| DELETE | `/admin/bank/tx/{id}` | 임원 | | 204. 손으로 찍은 것만 지울 수 있어요. 파일에서 온 것은 409 `TX_FROM_FILE` |
+| GET | `/admin/bank/summary?month=` | 총무 | | `BankSummary`. `month`가 없으면 이번 달 |
+| PATCH | `/admin/settings` | 총무(아래 값만) | `{ memberPrice?, guestPrice?, priceFrom?, annualFee?, lapsePolicy?, newTreasurerPin? }` | `Settings`. 요금은 `priceFrom`(없으면 오늘)부터 적용되고 그 전 회차는 그대로예요 |
+
+사람을 합치면 정회원 기간, 예외, 조정, 입금, 기억한 적요, 같이 내는 관계도 남는 쪽으로 옮겨요.
+
+### 통장 파일에서 사람을 찾는 순서
+
+1. 기억한 적요와 같으면 그 사람(또는 분류)
+2. 입금이고 적요가 한 사람의 이름과 똑같으면 그 사람. 같은 이름이 둘이면 후보로만
+3. 입금이고 적요 안에 이름이 들어 있는 사람이 하나뿐이면 그 사람. 두 글자 이름은 후보로만
+4. 나머지와 기억에 없는 출금은 `PENDING`
+
+적요에 "연회비", "회비", "가입"이 있으면 `ANNUAL_FEE`, 아니면 `RINK_FEE`로 넣어요.
 
 ## 로컬 실행
 
@@ -204,7 +411,10 @@ curl -s -X POST http://localhost:8091/api/v1/bootstrap/clubs -H 'Content-Type: a
 ## 아직 없는 것
 
 - DB 백업.
-- 요금, 입금 대조, 미납(2단계).
+- 입금 하나를 여러 사람에게 나눠 붙이기. 지금은 낸 사람에게 붙이고 조정으로 옮기거나, 가족이면 "같이 내는 사람"으로 묶어요.
+- 토스 엑셀이 아닌 거래내역(글 붙여넣기, 다른 은행).
+- 장부 전체 내보내기.
+- 운영자 화면에서 클럽 만들기. 클럽은 서버에서 `scripts/server-setup.sh`로 만들어요.
 
 ## 테스트
 
@@ -216,6 +426,7 @@ cd ledger/backend && ./gradlew test
 cd ledger/frontend && npm test && npm run build
 ```
 
-- 백엔드 테스트는 실제 마이그레이션(`V1__init.sql`)으로 H2에 스키마를 만들어 돌리고, 시계를 옮겨 가며 회차 상태를 확인해요.
+- 백엔드 테스트는 실제 마이그레이션(`V1__init.sql`, `V2__money.sql`)으로 H2에 스키마를 만들어 돌리고, 시계를 옮겨 가며 회차 상태를 확인해요.
+- 통장 파일 테스트는 토스 거래내역과 같은 모양의 엑셀을 테스트 안에서 만들어 올려요. 실제 파일은 저장소에 없어요.
 - 프런트는 화면 렌더링 테스트를 두지 않고, 순수 로직(날짜 표기, 상태 문구, 출석 글과 표 만들기, 검색어 정리)만 테스트해요.
 - 테스트 데이터의 이름은 모두 가상이에요. **저장소가 공개라서 실제 명단, 카톡 내보내기 파일, 거래내역은 넣지 않아요.**
