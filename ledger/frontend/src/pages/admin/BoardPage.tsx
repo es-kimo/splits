@@ -18,7 +18,16 @@ import { parseWon, rateKindLabel, won } from '../../lib/money'
 import { keys, useAdminPeople, useBoard, useSessions } from '../../lib/queries'
 import { cleanName, normalizeQuery, sameName } from '../../lib/search'
 import { useSession } from '../../lib/session'
-import { companionsLabel, pickCurrentSession, sessionMeta, sessionTitle, stateLabel } from '../../lib/sessionText'
+import {
+  companionsLabel,
+  pickCurrentSession,
+  releaseLabel,
+  releaseToast,
+  sessionMeta,
+  sessionTitle,
+  stateLabel,
+  stateReason,
+} from '../../lib/sessionText'
 import type { Attendance, Board, SessionState } from '../../lib/types'
 import { useWide } from '../../lib/viewport'
 
@@ -131,9 +140,13 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
 
   const mode = useMutation({
     mutationFn: (next: 'open' | 'close' | 'auto') => api.setSessionMode(sessionId as number, next),
-    onSuccess: (_, next) => {
+    onSuccess: (after, next) => {
+      // 풀었을 때는 무엇을 풀었는지와 그래서 지금 어떤 상태인지를 함께 알린다.
+      const before = current
       refreshBoard()
-      toast(next === 'open' ? '체크인을 열었어요.' : next === 'close' ? '마감했어요.' : '시간에 맡겼어요.')
+      if (next === 'open') toast('체크인을 열었어요. 마감할 때까지 열려 있어요.')
+      else if (next === 'close') toast('마감했어요.')
+      else toast(before ? releaseToast(before, after) : '다시 시간에 맞춰 열리고 닫혀요.')
     },
     onError: (error) => toast(errorMessage(error)),
   })
@@ -165,6 +178,8 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
 
   const data = board.data
   const current = data?.session
+  // 임원이 멈춰 둔 상태가 있을 때만 푸는 메뉴를 보여준다.
+  const release = current ? releaseLabel(current) : null
   const attendances = data?.attendances ?? []
   const companions = attendances.reduce((sum, attendance) => sum + attendance.companions, 0)
 
@@ -212,7 +227,7 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
             {!wide && <Menu.Item onClick={() => void copyBoard()}>출석 명단 복사</Menu.Item>}
             <Menu.Item onClick={() => setShowEvents(true)}>변경 기록 보기</Menu.Item>
             <Menu.Item onClick={() => setEditing(true)}>회차 고치기</Menu.Item>
-            <Menu.Item onClick={() => mode.mutate('auto')}>시간에 맡기기</Menu.Item>
+            {release && <Menu.Item onClick={() => mode.mutate('auto')}>{release}</Menu.Item>}
             <Menu.Separator />
             <Menu.Item tone="danger" disabled={attendances.length > 0} onClick={() => setRemoving(true)}>
               {attendances.length > 0 ? '출석이 있어 지울 수 없어요' : '회차 지우기'}
@@ -289,6 +304,7 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
             {sessionLabel}
             <p className="screen-figure">{current ? `${current.headcount}명` : wait}</p>
             <div className="screen-summary-foot">{current ? (current.place ?? '장소를 적지 않았어요') : wait}</div>
+            {current && <div className="screen-summary-foot app-summary-more">{stateReason(current)}</div>}
           </div>
           <Separator.Root orientation="vertical" />
           <div>
@@ -382,6 +398,7 @@ function BoardView({ sessionId, tab, title, back }: BoardViewProps) {
               : wait}
           </div>
           <div className="screen-summary-foot app-summary-more">{data ? `받을 돈 ${won(data.expectedTotal)}` : wait}</div>
+          {current && <div className="screen-summary-foot app-summary-more">{stateReason(current)}</div>}
           <div className="screen-actions app-gap">
             <Button.Root variant="soft" size="lg" disabled={!data} onClick={() => setAdding(true)}>
               사람 추가

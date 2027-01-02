@@ -18,6 +18,8 @@ export const SessionSchema = z.object({
   startTime: z.string(),
   place: z.string().nullable(),
   state: SessionStateSchema,
+  /** 임원이 직접 열어 두었다. 시간과 상관없이 마감할 때까지 열려 있다. 예전 서버는 이 값을 주지 않는다. */
+  openedByOfficer: z.boolean().optional(),
   /** 동반 인원을 더한 수 */
   headcount: z.number(),
 })

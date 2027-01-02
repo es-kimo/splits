@@ -77,6 +77,7 @@ interface Session {
   startTime: string   // 10:30
   place: string | null
   state: SessionState
+  openedByOfficer: boolean   // 임원이 직접 열어 둠. 마감할 때까지 시간과 상관없이 열려 있어요
   headcount: number   // 동반 인원을 더한 수
 }
 interface Attendance {
@@ -123,7 +124,7 @@ interface Board {
 | PATCH | `/admin/sessions/{id}` | `{ date?, startTime?, place? }` | `Session` |
 | POST | `/admin/sessions/{id}/open` | | `Session`. 시간과 상관없이 열어요 |
 | POST | `/admin/sessions/{id}/close` | | `Session`. 마감 |
-| POST | `/admin/sessions/{id}/auto` | | `Session`. 연 것·마감을 풀고 시간에 맡겨요 |
+| POST | `/admin/sessions/{id}/auto` | | `Session`. 직접 연 것이나 마감을 풀어요. 그 뒤로는 다시 시간에 따라 열리고 닫혀요. 화면에서는 "마감 풀기" · "직접 연 것 취소"로, 풀 것이 있을 때만 보여요 |
 | DELETE | `/admin/sessions/{id}` | | 204. 출석이 있으면 409 `SESSION_HAS_ATTENDANCE` |
 | GET | `/admin/sessions/{id}/board?since=` | | `Board`. `since`가 지금 버전과 같으면 204 |
 | POST | `/admin/sessions/{id}/attendances` | `{ personId }` 또는 `{ name, note? }`, `companions?` | `Board`. 이름을 주면 사람을 만들고 넣어요 |

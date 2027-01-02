@@ -173,11 +173,20 @@ class SessionService(
         }
     }
 
-    /** 직접 연 것과 마감을 풀고 시간에 맡긴다. */
+    /** 직접 연 것과 마감을 풀고 시간에 맡긴다. 변경 기록에는 무엇을 풀었는지 남긴다. */
     @Transactional
-    fun auto(club: Club, sessionId: Long): SessionDto = changeState(club, sessionId, "SESSION_AUTO", "시간에 맞춰 열고 닫게 했어요") {
-        it.openedAt = null
-        it.closedAt = null
+    fun auto(club: Club, sessionId: Long): SessionDto {
+        val session = lock(club, sessionId)
+        val detail = when {
+            session.closedAt != null -> "마감을 풀었어요"
+            session.openedAt != null -> "직접 연 것을 취소했어요"
+            else -> "시간에 맞춰 열고 닫게 했어요"
+        }
+        session.openedAt = null
+        session.closedAt = null
+        touch(session)
+        events.admin(club.id, session.id, "SESSION_AUTO", detail)
+        return dto(session, now(), headcountOf(session.id))
     }
 
     @Transactional
@@ -386,6 +395,7 @@ class SessionService(
         startTime = Kst.hourMinute(session.startTime),
         place = session.place,
         state = state(session, now),
+        openedByOfficer = session.closedAt == null && session.openedAt != null,
         headcount = headcount,
     )
 

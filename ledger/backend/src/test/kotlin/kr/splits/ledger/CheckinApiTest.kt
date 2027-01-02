@@ -3,6 +3,7 @@ package kr.splits.ledger
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpMethod
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CheckinApiTest : ApiTestSupport() {
@@ -110,13 +111,25 @@ class CheckinApiTest : ApiTestSupport() {
 
         assertEquals(409, club.checkIn("가람", sessionId).status)
 
-        assertEquals("OPEN", club.admin(HttpMethod.POST, "/sessions/$sessionId/open").body["state"].asText())
+        val opened = club.admin(HttpMethod.POST, "/sessions/$sessionId/open").body
+        assertEquals("OPEN", opened["state"].asText())
+        assertTrue(opened["openedByOfficer"].asBoolean())
         assertEquals(200, club.checkIn("가람", sessionId).status)
 
-        assertEquals("CLOSED", club.admin(HttpMethod.POST, "/sessions/$sessionId/close").body["state"].asText())
+        val closed = club.admin(HttpMethod.POST, "/sessions/$sessionId/close").body
+        assertEquals("CLOSED", closed["state"].asText())
+        assertFalse(closed["openedByOfficer"].asBoolean())
         assertEquals(409, club.checkIn("나래", sessionId).status)
 
-        assertEquals("SCHEDULED", club.admin(HttpMethod.POST, "/sessions/$sessionId/auto").body["state"].asText())
+        val released = club.admin(HttpMethod.POST, "/sessions/$sessionId/auto").body
+        assertEquals("SCHEDULED", released["state"].asText())
+        assertFalse(released["openedByOfficer"].asBoolean())
+        assertEquals("마감을 풀었어요", club.admin(HttpMethod.GET, "/sessions/$sessionId/events").body[0]["detail"].asText())
+
+        // 직접 연 것을 풀면 그렇게 적힌다.
+        club.admin(HttpMethod.POST, "/sessions/$sessionId/open")
+        club.admin(HttpMethod.POST, "/sessions/$sessionId/auto")
+        assertEquals("직접 연 것을 취소했어요", club.admin(HttpMethod.GET, "/sessions/$sessionId/events").body[0]["detail"].asText())
     }
 
     @Test

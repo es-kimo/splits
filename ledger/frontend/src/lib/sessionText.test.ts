@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { checkinBlock, companionsLabel, pickCurrentSession, sessionMeta, sessionTitle, stateLabel, withRo } from './sessionText'
+import {
+  checkinBlock,
+  companionsLabel,
+  pickCurrentSession,
+  releaseLabel,
+  releaseToast,
+  sessionMeta,
+  sessionTitle,
+  stateLabel,
+  stateReason,
+  withRo,
+} from './sessionText'
 import type { Session, SessionState } from './types'
 
 function session(id: number, date: string, state: SessionState, startTime = '10:30'): Session {
@@ -12,6 +23,38 @@ describe('회차 글', () => {
     expect(sessionMeta({ startTime: '10:30', place: '실내 빙상장' })).toBe('10:30 · 실내 빙상장')
     expect(sessionMeta({ startTime: '10:30', place: null })).toBe('10:30')
     expect(stateLabel('ENDED')).toBe('마감 전')
+  })
+})
+
+describe('회차가 그 상태인 이유와 푸는 메뉴', () => {
+  const opened = { ...session(1, '2027-01-03', 'OPEN'), openedByOfficer: true }
+
+  it('시간에 따라 움직일 때는 다음에 일어날 일을 말한다', () => {
+    expect(stateReason(session(1, '2027-01-03', 'SCHEDULED'))).toBe('1월 3일 9시 30분에 저절로 열려요.')
+    expect(stateReason(session(1, '2027-01-03', 'OPEN'))).toContain('시작 3시간 뒤에 저절로 닫혀요')
+    expect(stateReason(session(1, '2027-01-03', 'ENDED'))).toContain('마감해 주세요')
+  })
+
+  it('임원이 멈춰 둔 상태는 그렇게 말한다', () => {
+    expect(stateReason(opened)).toContain('임원이 직접 열었어요')
+    expect(stateReason(session(1, '2027-01-03', 'CLOSED'))).toBe('임원이 마감했어요.')
+  })
+
+  it('풀 것이 있을 때만 메뉴 이름이 있다', () => {
+    expect(releaseLabel(session(1, '2027-01-03', 'CLOSED'))).toBe('마감 풀기')
+    expect(releaseLabel(opened)).toBe('직접 연 것 취소')
+    expect(releaseLabel(session(1, '2027-01-03', 'OPEN'))).toBeNull()
+    expect(releaseLabel(session(1, '2027-01-03', 'SCHEDULED'))).toBeNull()
+    expect(releaseLabel(session(1, '2027-01-03', 'ENDED'))).toBeNull()
+  })
+
+  it('푼 뒤에는 무엇을 풀었고 지금 어떤지 말한다', () => {
+    const closed = session(1, '2027-01-03', 'CLOSED')
+    expect(releaseToast(closed, session(1, '2027-01-03', 'ENDED'))).toBe('마감을 풀었어요. 체크인 시간은 지났어요.')
+    expect(releaseToast(closed, session(1, '2027-01-03', 'OPEN'))).toBe('마감을 풀었어요. 지금은 체크인을 받는 시간이에요.')
+    expect(releaseToast(opened, session(1, '2027-01-03', 'SCHEDULED'))).toBe(
+      '직접 연 것을 취소했어요. 1월 3일 9시 30분에 저절로 열려요.',
+    )
   })
 })
 

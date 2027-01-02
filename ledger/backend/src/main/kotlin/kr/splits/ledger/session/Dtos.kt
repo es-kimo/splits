@@ -12,6 +12,8 @@ data class SessionDto(
     val startTime: String,
     val place: String?,
     val state: SessionState,
+    /** 임원이 직접 열어 두었다. 시간과 상관없이 마감할 때까지 열려 있다. */
+    val openedByOfficer: Boolean,
     /** 동반 인원을 더한 수. */
     val headcount: Int,
 )
