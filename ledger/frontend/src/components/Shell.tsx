@@ -8,7 +8,7 @@ import { useClubContext } from './ClubGate'
 /** 참석자 화면의 항목. 좁은 화면에서는 글자 링크로 오가던 두 곳이다. */
 const ATTENDEE_NAV = [
   { id: 'checkin', to: '/', label: '체크인', Icon: CheckIcon },
-  { id: 'me', to: '/me', label: '내 기록', Icon: ReceiptTextIcon },
+  { id: 'me', to: '/me', label: '내 출석', Icon: ReceiptTextIcon },
 ] as const
 
 export type AttendeeTab = (typeof ATTENDEE_NAV)[number]['id']

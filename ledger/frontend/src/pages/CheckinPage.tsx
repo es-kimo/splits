@@ -99,7 +99,7 @@ function Links() {
       {!wide && (
         <>
           <Link className="screen-link" to="/me">
-            내 기록
+            내 출석
           </Link>
           <Separator.Root orientation="vertical" />
         </>
@@ -382,7 +382,7 @@ function Result({ club, me, session: current, attendance, fee, onChange }: Resul
   const next = club.account ? (
     <>
       <Button.Root render={<Link to="/me" />} nativeButton={false} variant="soft" tone="neutral" size={size}>
-        내 기록
+        내 출석
       </Button.Root>
       <Button.Root size={size} onClick={() => void copyAccount()}>
         계좌 복사
@@ -390,7 +390,7 @@ function Result({ club, me, session: current, attendance, fee, onChange }: Resul
     </>
   ) : (
     <Button.Root render={<Link to="/me" />} nativeButton={false} variant="soft" size={size}>
-      내 기록 보기
+      내 출석 보기
     </Button.Root>
   )
   const links = (

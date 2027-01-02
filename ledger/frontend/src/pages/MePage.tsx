@@ -1,7 +1,7 @@
 import { Button, Separator, Skeleton, Table } from '@es-kimo/design-system'
 import { useQuery } from '@tanstack/react-query'
 import { Fragment, useEffect } from 'react'
-import { Navigate } from 'react-router-dom'
+import { useClubContext } from '../components/ClubGate'
 import { Head, Notice } from '../components/Screen'
 import { PcHead, Shell } from '../components/Shell'
 import { api, errorMessage, hasCode, serverNow } from '../lib/api'
@@ -11,9 +11,11 @@ import { keys } from '../lib/queries'
 import { session, useSession } from '../lib/session'
 import { companionsLabel, sessionMeta } from '../lib/sessionText'
 import { useWide } from '../lib/viewport'
+import { FindMe } from './FindMe'
 
-/** 내 출석 기록. 횟수를 먼저, 그 아래 달마다 날짜를 쓴다. */
+/** 내 출석. 횟수를 먼저, 그 아래 달마다 날짜를 쓴다. */
 export function MePage() {
+  const club = useClubContext()
   const { personId } = useSession()
   const wide = useWide()
   const mine = useQuery({
@@ -28,7 +30,8 @@ export function MePage() {
     if (invalid) session.setPersonId(null)
   }, [invalid])
 
-  if (personId === null || invalid) return <Navigate to="/" replace />
+  // 이름을 아직 고르지 않았으면 말없이 돌려보내지 않고, 여기서 바로 이름을 묻는다.
+  if (personId === null || invalid) return <FindMe clubName={club.name} purpose="me" />
   if (mine.error) {
     return (
       <Notice
@@ -53,7 +56,7 @@ export function MePage() {
     const today = todayInKst(serverNow())
     return (
       <Shell area="attendee" current="me" busy={mine.isPending}>
-        <PcHead title="내 기록" />
+        <PcHead title="내 출석" />
         <div className="pc-summary">
           <div>
             <p className="screen-label">출석</p>
@@ -101,7 +104,7 @@ export function MePage() {
 
   return (
     <div className="screen">
-      <Head title="내 기록" back="/" />
+      <Head title="내 출석" back="/" />
       <main className="screen-body" aria-busy={mine.isPending}>
         <section className="screen-section">
           <p className="screen-label">출석</p>

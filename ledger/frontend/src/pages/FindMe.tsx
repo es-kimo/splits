@@ -13,8 +13,16 @@ import { session } from '../lib/session'
 import type { Person } from '../lib/types'
 import { useWide } from '../lib/viewport'
 
+interface FindMeProps {
+  clubName: string
+  /** 어디에서 이름을 묻는지. 내 출석을 보려다 온 것이면 그 화면의 이름과 이유를 보여준다. */
+  purpose?: 'checkin' | 'me'
+}
+
 /** 이 기기가 누구인지 아직 모를 때. 이름을 찾거나 처음이면 등록한다. */
-export function FindMe({ clubName }: { clubName: string }) {
+export function FindMe({ clubName, purpose = 'checkin' }: FindMeProps) {
+  const forMe = purpose === 'me'
+  const why = '이름을 고르면 내 출석이 보여요.'
   const [query, setQuery] = useState('')
   const [candidate, setCandidate] = useState<Person | null>(null)
   // 닫히는 동안에도 물음에 이름이 남아 있게 마지막으로 고른 사람을 기억한다.
@@ -93,8 +101,8 @@ export function FindMe({ clubName }: { clubName: string }) {
   return (
     <>
       {wide ? (
-        <Shell area="attendee" current="checkin">
-          <PcHead title="체크인">
+        <Shell area="attendee" current={forMe ? 'me' : 'checkin'}>
+          <PcHead title={forMe ? '내 출석' : '체크인'}>
             <Button.Root variant="soft" size="sm" onClick={startRegister}>
               처음 왔어요
             </Button.Root>
@@ -102,6 +110,7 @@ export function FindMe({ clubName }: { clubName: string }) {
           <div className="pc-section-head">
             <h2>이름을 찾아 주세요</h2>
           </div>
+          {forMe && <p className="pc-note app-who-note">{why}</p>}
           {/* 찾는 칸과 고를 줄은 읽기 편한 폭에서 멈춘다. 남는 자리는 비워 둔다. */}
           <div className="app-find">
             {searchBox}
@@ -117,11 +126,12 @@ export function FindMe({ clubName }: { clubName: string }) {
         </Shell>
       ) : (
         <div className="screen">
-          <Head title={clubName} root />
+          {forMe ? <Head title="내 출석" back="/" /> : <Head title={clubName} root />}
           <main className="screen-body">
             <div className="screen-section-head">
               <h2>이름을 찾아 주세요</h2>
             </div>
+            {forMe && <p className="app-note app-who-note">{why}</p>}
             <div className="app-search">{searchBox}</div>
             <div className="screen-list" aria-live="polite">
               {results}
