@@ -22,7 +22,7 @@ type ShellProps = (
 }
 
 /**
- * 넓은 화면의 틀. 왼쪽에 내비게이션, 그 옆에 왼쪽에서 시작해 1200에서 멈추는 내용(폭은 app.css).
+ * 넓은 화면의 틀. 왼쪽에 내비게이션, 그 옆에 왼쪽에서 시작해 960에서 멈추는 내용.
  * 하단 탭과 발은 쓰지 않는다.
  */
 export function Shell({ area, current, busy, children }: ShellProps) {
