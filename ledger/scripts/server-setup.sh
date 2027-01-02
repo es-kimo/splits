@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 오라클 인스턴스에서 처음 한 번 돌린다: 인증서 준비 → .env 만들기 → 백엔드 띄우기 → 클럽 만들기 → 생성 통로 닫기.
-# 다시 돌려도 이미 끝난 일은 건너뛴다. 이후 배포는 태그를 푸시하면 워크플로가 한다.
+# 다시 돌려도 이미 끝난 일은 건너뛴다. 클럽이 이미 있으면 하나 더 만들지 물어본다.
+# 이후 배포는 워크플로가 한다.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -73,8 +74,15 @@ wait_healthy
 
 secret=$(grep '^BOOTSTRAP_SECRET=' .env | cut -d= -f2-)
 if [ -z "$secret" ]; then
-  echo "클럽 생성 통로가 이미 닫혀 있어요. 클럽을 만든 적이 있다는 뜻이에요."
-  exit 0
+  echo "클럽 생성 통로가 닫혀 있어요. 클럽을 만든 적이 있다는 뜻이에요."
+  read -r -p "클럽을 하나 더 만들까요? (써 보는 용도의 클럽 등) [y/N]: " more
+  if [[ ! "$more" =~ ^[yY]$ ]]; then exit 0; fi
+  # 통로를 잠깐 열었다가, 클럽을 만든 뒤 아래에서 다시 닫는다.
+  secret=$(openssl rand -hex 24)
+  grep -q '^BOOTSTRAP_SECRET=' .env || echo 'BOOTSTRAP_SECRET=' >> .env
+  sed -i "s/^BOOTSTRAP_SECRET=.*/BOOTSTRAP_SECRET=$secret/" .env
+  docker compose up -d backend
+  wait_healthy
 fi
 
 read -r -p "클럽 이름 (한글도 돼요, 나중에 설정에서 바꿀 수 있어요): " club_name

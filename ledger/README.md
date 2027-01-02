@@ -417,7 +417,7 @@ curl -s -X POST http://localhost:8091/api/v1/bootstrap/clubs -H 'Content-Type: a
 - 입금 하나를 여러 사람에게 나눠 붙이기. 지금은 낸 사람에게 붙이고 조정으로 옮기거나, 가족이면 "같이 내는 사람"으로 묶어요.
 - 토스 엑셀이 아닌 거래내역(글 붙여넣기, 다른 은행).
 - 장부 전체 내보내기.
-- 운영자 화면에서 클럽 만들기. 클럽은 서버에서 `scripts/server-setup.sh`로 만들어요.
+- 운영자 화면에서 클럽 만들기. 클럽은 서버에서 `scripts/server-setup.sh`로 만들어요. 다시 돌리면 클럽을 하나 더 만들지 물어봐요.
 
 ## 테스트
 
